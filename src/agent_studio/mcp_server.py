@@ -40,8 +40,9 @@ def make_server(root):
     def studio_brief(brief: dict[str, Any]) -> dict[str, Any]:
         """Validate and normalize a brief without rendering. Required: prompt. Optional: references (ingest IDs or
         {id, role, note}), assets (open asset IDs), orientation (vertical, horizontal, square, portrait, ultrawide),
-        seconds 2-30, loop, fps 24/30/60/120, seed, title + show_title, quality standard|fast, budget_minutes
-        {probe, draft, master}, samples {preview, master}, extras [prores, png], parent, max_references."""
+        size [width, height], transparent, matte (#RRGGBB), seconds 2-30, loop, fps 24/30/60/120, seed,
+        title + show_title, quality standard|fast, budget_minutes {probe, draft, master}, samples {preview, master},
+        extras [prores, png, webm], parent, max_references."""
         return pipeline.validate_brief(brief)
 
     @server.tool(annotations=writes_new)

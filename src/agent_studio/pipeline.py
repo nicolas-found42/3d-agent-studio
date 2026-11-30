@@ -25,7 +25,8 @@ MIN_BLENDER = (5, 2)
 DEFAULT_BUDGET = {'probe': 5, 'draft': 10, 'master': 10}
 DEFAULT_SAMPLES = {'probe': 16, 'preview': 16, 'master': 128}
 STANDARD_FLOOR, FAST_FLOOR = 64, 16
-EXTRAS = ('prores', 'png')
+EXTRAS = ('prores', 'png', 'webm')
+MATTE_PATTERN = r'^#[0-9A-Fa-f]{6}$'
 FIELDS = {
     'prompt': {'type': 'string', 'minLength': 1, 'maxLength': 8000,
                'description': 'What the scene and its animation should show. Required.'},
@@ -34,6 +35,12 @@ FIELDS = {
     'assets': {'type': 'array', 'maxItems': 64, 'default': [], 'items': {'type': 'string'},
                'description': 'Open asset IDs such as polyhaven:sandstone_blocks_05 (see doctor.asset_sources)'},
     'orientation': {'type': 'string', 'enum': list(MASTER_SIZES), 'default': DEFAULT_ORIENTATION},
+    'size': {'type': 'array', 'minItems': 2, 'maxItems': 2,
+             'items': {'type': 'integer', 'minimum': 64, 'maximum': 3840, 'multipleOf': 2},
+             'description': 'Master [width, height], within 1% of the orientation aspect ratio'},
+    'transparent': {'type': 'boolean', 'default': False, 'description': 'Render straight-alpha PNG plates'},
+    'matte': {'type': 'string', 'pattern': MATTE_PATTERN, 'default': '#101010',
+              'description': 'RGB background color used when flattening a transparent render to MP4'},
     'seconds': {'type': 'integer', 'minimum': 2, 'maximum': 30, 'default': 6},
     'loop': {'type': 'boolean', 'default': False},
     'fps': {'type': 'integer', 'enum': list(FPS_CHOICES), 'default': 24},
@@ -47,7 +54,7 @@ FIELDS = {
     'samples': {'type': 'object', 'default': {},
                 'description': 'Optional Cycles samples per stage: preview, master (1-4096)'},
     'extras': {'type': 'array', 'items': {'type': 'string', 'enum': list(EXTRAS)}, 'default': [],
-               'description': 'Extra master outputs: prores (ProRes 4444 .mov), png (keep the PNG frames)'},
+               'description': 'Extra master outputs: prores (ProRes 4444 .mov), png (keep the PNG frames), webm (VP9 .webm)'},
     'parent': {'type': ['string', 'null'], 'default': None, 'description': 'Job ID this revises'},
     'max_references': {'type': 'integer', 'minimum': 1, 'maximum': 500, 'default': 40},
 }
@@ -85,13 +92,24 @@ def validate_brief(raw):
     if not isinstance(title, str) or not re.fullmatch(r'[ -~]{0,48}', title):
         raise ValueError('title must be at most 48 printable ASCII characters')
     spec['title'] = title.strip()
-    for name in ('loop', 'show_title'):
+    for name in ('loop', 'show_title', 'transparent'):
         if type(spec[name]) is not bool:
             raise ValueError(f'{name} must be true or false')
     if spec['show_title'] and not spec['title']:
         raise ValueError('show_title needs a title')
     if not isinstance(spec['orientation'], str) or spec['orientation'] not in MASTER_SIZES:
         raise ValueError('Invalid orientation: choose ' + ', '.join(f'{k} ({v})' for k, v in ASPECT_LABELS.items()))
+    if 'size' in spec:
+        size = spec['size']
+        if not isinstance(size, list) or len(size) != 2 or any(
+                type(dim) is not int or not 64 <= dim <= 3840 or dim % 2 for dim in size):
+            raise ValueError('size must be [width, height] with even integers from 64 to 3840')
+        width, height = size
+        default_width, default_height = MASTER_SIZES[spec['orientation']]
+        if 100 * abs(width * default_height - height * default_width) > height * default_width:
+            raise ValueError('size aspect ratio must be within 1% of the orientation')
+    if not isinstance(spec['matte'], str) or not re.fullmatch(MATTE_PATTERN, spec['matte']):
+        raise ValueError('matte must be a #RRGGBB hex color')
     _int(spec, 'seconds', 2, 30)
     _int(spec, 'seed', 0, 999999)
     _int(spec, 'max_references', 1, 500)
@@ -112,7 +130,7 @@ def validate_brief(raw):
         raise ValueError('samples accepts preview and master as integers from 1 to 4096')
     extras = spec['extras']
     if not isinstance(extras, list) or any(e not in EXTRAS for e in extras):
-        raise ValueError('extras may contain prores and png')
+        raise ValueError('extras may contain ' + ', '.join(EXTRAS))
     spec['extras'] = sorted(set(extras))
     if spec['parent'] is not None and (not isinstance(spec['parent'], str) or not JOB.fullmatch(spec['parent'])):
         raise ValueError('parent must be a 32-character job ID')
@@ -196,7 +214,7 @@ def doctor(root):
         raise ValueError('Blender {}.{} or newer is required; found: {}'.format(*MIN_BLENDER, versions['blender']))
     if not re.search(r'^\s*V\S*\s+libx264\s', probe('ffmpeg', '-hide_banner', '-encoders'), re.M):
         raise ValueError('FFmpeg must include the libx264 encoder')
-    sizes = {name: {'aspect': ASPECT_LABELS[name], **{stage: dict(zip(('width', 'height'), stage_size(name, stage)))
+    sizes = {name: {'aspect': ASPECT_LABELS[name], **{stage: dict(zip(('width', 'height'), stage_size({'orientation': name}, stage)))
                     for stage in ('preview', 'master')}} for name in MASTER_SIZES}
     return {'output_root': str(root), 'runtime': {n: {'path': bins[n], 'version': versions[n]} for n in bins},
             'orientations': sizes, 'fps': list(FPS_CHOICES), 'libx264': True,
@@ -232,7 +250,8 @@ def evidence(kind, brief, image_refs):
         return ['probe.jpg', 'estimate.json', 'checks.json'] + (['references.jpg'] if image_refs else [])
     boards = review_boards(brief, image_refs)
     return boards + ['reel.mp4', 'cover.png', 'qc.json'] + (['two-cycles.mp4'] if brief['loop'] else []) + \
-        (['master.mov'] if kind == 'master' and 'prores' in brief['extras'] else [])
+        (['master.mov'] if kind == 'master' and 'prores' in brief['extras'] else []) + \
+        (['master.webm'] if kind == 'master' and 'webm' in brief['extras'] else [])
 
 
 def review_boards(brief, image_refs):
@@ -423,7 +442,7 @@ def master_plan(job, budget_minutes=None, quality=None, samples=None):
     manifest = job_manifest(job)
     brief = manifest['brief']
     estimate = read(job / 'probe' / 'estimate.json')
-    w, h = stage_size(brief['orientation'], 'master')
+    w, h = stage_size(brief, 'master')
     frames = brief['seconds'] * brief['fps'] + (1 if brief['loop'] else 0)
     budget = 60 * (budget_minutes or brief['budget_minutes']['master'])
     quality = quality or brief['quality']

@@ -58,6 +58,9 @@ Only `prompt` is required.
 | `references` | ingest IDs, or `{id, role, note}` to override the role or explain intent | `[]` |
 | `assets` | open asset IDs (below) | `[]` |
 | `orientation` | `vertical` 9:16 (360×640 / 1080×1920), `horizontal` 16:9 (640×360 / 1920×1080), `square` (360×360 / 1080×1080), `portrait` 4:5 (360×450 / 1080×1350), `ultrawide` 21:9 (840×360 / 2520×1080) | `vertical` |
+| `size` | Master `[width, height]` in pixels. Each dimension is even and 64–3840. Its aspect ratio must be within 1% of the orientation. Probe and draft use one-third size, rounded up to even dimensions. | orientation size |
+| `transparent` | Render a transparent film and RGBA PNG plates. The brief controls transparency, including when the script calls `kit.render(transparent=...)`. | `false` |
+| `matte` | `#RRGGBB` used to flatten transparent renders to MP4 and fill board gutters. | `"#101010"` |
 | `seconds` | 2–30 | 6 |
 | `fps` | 24, 30, 60, 120 | 24 |
 | `loop` | seamless loop: frame `frames + 1` must equal frame 1 | `false` |
@@ -66,7 +69,7 @@ Only `prompt` is required.
 | `quality` | `standard` refuses an over-budget master; `fast` lowers master samples (floor 16) to fit | `standard` |
 | `budget_minutes` | `{probe, draft, master}`, each 1–1440 | 5, 10, 10 |
 | `samples` | `{preview, master}` Cycles samples | 16, 128 |
-| `extras` | `prores` (ProRes 4444 `master.mov`), `png` (keep master frames) | `[]` |
+| `extras` | `prores` (ProRes 4444 `master.mov`), `png` (keep master frames), `webm` (VP9 `master.webm`) | `[]` |
 | `parent` | job ID this revises | `null` |
 | `max_references` | image references per job (video frames count) | 40 |
 
@@ -106,7 +109,9 @@ Downloads retry HTTP 429, 502, 503 and 504 with bounded backoff and honor `Retry
 ## Stages and evidence
 
 - **probe**: `probe.jpg` (first, middle, last frame), `references.jpg` (with image references), `estimate.json` (fitted render cost and predicted draft and master minutes), `checks.json` (scene stats and `warnings`). The saved `scene.blend` comes from this stage.
-- **preview** (draft) and **master**: `reel.mp4`, `timeline.jpg` (six decoded frames), `angles.jpg` (wide, three-quarter, overview with camera path), `references.jpg` when visual references exist, `seam.jpg` and `two-cycles.mp4` for loops, `cover.png`, and `qc.json`. QC records video checks, frame statistics, reference pairs, warnings, and predicted and actual minutes. Master adds `master.mov` with `extras: ["prores"]` and retains numbered plates with `extras: ["png"]`.
+- **preview** (draft) and **master**: `reel.mp4`, `timeline.jpg` (six frames), `angles.jpg` (wide, three-quarter, overview with camera path), `references.jpg` when visual references exist, `seam.jpg` and `two-cycles.mp4` for loops, `cover.png`, and `qc.json`. QC records video checks, frame statistics, reference pairs, warnings, and predicted and actual minutes. The `prores` and `webm` extras add their corresponding movies at master. The `png` extra retains numbered master plates.
+
+Transparent jobs save 8-bit RGBA plates at probe and draft and 16-bit RGBA plates at master. Review stills, the timeline, angles, cover, and reference comparisons show transparent pixels over a 32-pixel checkerboard. The MP4 uses the matte, and QC marks it as flattened and records sampled alpha statistics. ProRes 4444 carries premultiplied alpha and VP9 WebM carries straight alpha. FFprobe's libvpx decoder (`-codec:v libvpx-vp9`) exposes the WebM alpha layer.
 
 The probe measures short sequences at preview and master resolution to forecast render time. Draft and master plans reserve 10% of the budget for estimation uncertainty. The active deadline covers rendering and packaging after the job acquires the GPU lock.
 - Review hashes are the preview's board JPEGs; finalize must quote them exactly with 12–4000 characters of notes.

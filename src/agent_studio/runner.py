@@ -20,7 +20,7 @@ from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from agent_studio.formats import stage_size  # noqa: E402
-from agent_studio.kit import Kit  # noqa: E402
+from agent_studio.kit import Kit, rgba  # noqa: E402
 
 PROBE_LOW_SAMPLES = 4
 
@@ -63,6 +63,7 @@ def defaults(scene, brief):
     scene.cycles.max_bounces = 8
     scene.render.use_motion_blur = True
     scene.render.motion_blur_shutter = 0.5
+    scene.render.film_transparent = brief.get('transparent', False)
     scene.view_settings.view_transform = 'AgX'
     scene.render.fps = brief['fps']
     scene.render.fps_base = 1
@@ -76,22 +77,24 @@ def defaults(scene, brief):
     scene.world = world
 
 
-def configure(scene, brief, stage, samples):
-    w, h = stage_size(brief['orientation'], stage)
+def configure(scene, brief, stage, samples, *, transparent_requested=None):
+    transparent = brief.get('transparent', False)
+    if transparent_requested is not None and transparent_requested != transparent:
+        raise ValueError('brief.transparent governs the render; set brief.transparent instead of kit.render(transparent=...)')
+    w, h = stage_size(brief, stage)
     scene.render.resolution_x, scene.render.resolution_y = w, h
     scene.render.resolution_percentage = 100
     scene.render.pixel_aspect_x = scene.render.pixel_aspect_y = 1
     scene.render.image_settings.file_format = 'PNG'
-    scene.render.image_settings.color_mode = 'RGB'
-    scene.render.image_settings.color_depth = '8'
+    scene.render.image_settings.color_mode = 'RGBA' if transparent else 'RGB'
+    scene.render.image_settings.color_depth = '16' if transparent and stage == 'master' else '8'
     scene.render.use_file_extension = True
     scene.render.use_overwrite = True
     scene.render.use_placeholder = False
-    scene.render.film_transparent = False
+    scene.render.film_transparent = transparent
     scene.render.use_persistent_data = True
     scene.cycles.use_denoising = True
     set_samples(scene, samples)
-    return gpu(scene)
 
 
 def set_samples(scene, samples):
@@ -194,29 +197,40 @@ def render_still(scene, frame, path):
     return time.perf_counter() - start
 
 
-def pixels(path, size=48):
-    """Downscaled linear RGB array (size x size x 3) of a PNG/JPG, via Blender's image API."""
+def pixels(path, size=48, *, matte=None):
+    """Return downscaled RGB and, for transparent QC, the original alpha plane."""
     import numpy as np
     img = bpy.data.images.load(str(path))
     try:
         img.scale(size, size)
         arr = np.empty(size * size * 4, dtype=np.float32)
         img.pixels.foreach_get(arr)
-        return arr.reshape(size, size, 4)[..., :3]
+        arr = arr.reshape(size, size, 4)
+        rgb, alpha = arr[..., :3], arr[..., 3]
+        if matte is None:
+            return rgb, None
+        # Blender exposes float PNGs as linear premultiplied pixels, and byte PNGs as straight sRGB.
+        if not img.is_float:
+            rgb = np.where(rgb <= .04045, rgb / 12.92, ((rgb + .055) / 1.055) ** 2.4)
+            rgb *= alpha[..., None]
+        return rgb + (1 - alpha[..., None]) * matte, alpha
     finally:
         bpy.data.images.remove(img)
 
 
-def frame_stats(paths):
+def frame_stats(paths, *, matte=None):
     """Luminance, clipping and inter-frame change for sampled frames."""
     import numpy as np
     out, prev = [], None
     for path in paths:
-        px = pixels(path, 64)
+        px, alpha = pixels(path, 64, matte=matte)
         lum = (0.2126 * px[..., 0] + 0.7152 * px[..., 1] + 0.0722 * px[..., 2])
         entry = {'file': Path(path).name, 'mean_luminance': round(float(lum.mean()), 4),
                  'dark_fraction': round(float((lum < 0.01).mean()), 4),
                  'clipped_fraction': round(float((px.max(axis=2) > 0.99).mean()), 4)}
+        if alpha is not None:
+            entry.update(mean_alpha=round(float(alpha.mean()), 5), alpha_std=round(float(alpha.std()), 5),
+                         alpha_nonzero_fraction=round(float((alpha > 0).mean()), 5))
         if prev is not None:
             entry['change_from_previous'] = round(float(np.abs(px - prev).mean()), 5)
         out.append(entry)
@@ -229,7 +243,7 @@ def pair_references(kit, candidates, stage):
     import numpy as np
 
     def features(path):
-        px = pixels(path, 32)
+        px, _ = pixels(path, 32)
         srgb = np.clip(px, 0, 1) ** (1 / 2.2)
         hist = np.concatenate([np.histogram(srgb[..., c], bins=8, range=(0, 1))[0] for c in range(3)]).astype(np.float32)
         hist /= hist.sum() or 1
@@ -304,10 +318,12 @@ def probe(job):
     defaults(scene, brief)
     random.seed(brief['seed'])
     bpy.context.preferences.edit.keyframe_new_interpolation_type = 'BEZIER'
-    kit = Kit({'job': str(job), 'brief': brief, 'size': stage_size(brief['orientation'], 'master')})
+    kit = Kit({'job': str(job), 'brief': brief, 'size': stage_size(brief, 'master')})
     started = time.perf_counter()
     try:
         run_script(kit, job)
+        if brief.get('transparent') or 'size' in brief or kit.transparent_requested is not None:
+            configure(scene, brief, 'master', scene.cycles.samples, transparent_requested=kit.transparent_requested)
     except Exception:
         (stage / 'script-error.txt').write_text(traceback.format_exc(), encoding='utf-8')
         raise
@@ -325,7 +341,8 @@ def probe(job):
     out = job / 'scene.blend'
     bpy.ops.wm.save_as_mainfile(filepath=str(out), compress=True)
     log('saved', out)
-    device = configure(scene, brief, 'probe', 16)
+    configure(scene, brief, 'probe', 16)
+    device = gpu(scene)
     stills = stage / 'stills'
     stills.mkdir()
     # Warm-up: the first render on a GPU compiles kernels; keep that out of the timing fit.
@@ -349,21 +366,25 @@ def probe(job):
     set_samples(scene, PROBE_LOW_SAMPLES)
     low = render_still(scene, frames[len(frames) // 2], stage / 'timing-low.png')
     (stage / 'timing-low.png').unlink()
-    w, h = stage_size(brief['orientation'], 'probe')
-    stats = frame_stats(paths)
+    w, h = stage_size(brief, 'probe')
+    matte = rgba(brief['matte'])[:3] if brief.get('transparent') else None
+    stats = frame_stats(paths, matte=matte)
     middle = frames[len(frames) // 2]
     throughput = animation_throughput(scene, stage, middle, brief['samples'].get('preview', 16), 4)
     log('preview animation seconds per frame', round(throughput['per_frame_seconds'], 3))
 
     # Measure at master resolution. Extrapolating the small-preview sample slope is very noisy.
     render = scene.render
-    mw, mh = stage_size(brief['orientation'], 'master')
+    mw, mh = stage_size(brief, 'master')
     render.resolution_x, render.resolution_y = mw, mh
+    if brief.get('transparent'):
+        render.image_settings.color_depth = '16'
     try:
         master_low = animation_throughput(scene, stage, middle, 16, 3)
         master_high = animation_throughput(scene, stage, middle, 64, 3)
     finally:
         render.resolution_x, render.resolution_y = w, h
+        render.image_settings.color_depth = '8'
     calibration = {'pixels': mw * mh, 'low': master_low, 'high': master_high}
     log('master animation seconds per frame', json.dumps(calibration))
     timing = {'device': device, 'engine': scene.render.engine, 'width': w, 'height': h,
@@ -460,7 +481,7 @@ def proofs(job, stage_dir, brief):
     shot = scene.camera
     n = brief['fps'] * brief['seconds']
     pose = 1 + (n - 1) // 3
-    w, h = stage_size(brief['orientation'], 'preview')
+    w, h = stage_size(brief, 'preview')
     longest = 640
     scale = longest / max(w, h)
     scene.render.resolution_x, scene.render.resolution_y = int(w * scale) // 2 * 2, int(h * scale) // 2 * 2
@@ -543,7 +564,8 @@ def render(job, stage_name, samples):
     brief = info['brief']
     stage = job / stage_name
     scene = bpy.context.scene
-    device = configure(scene, brief, stage_name, samples)
+    configure(scene, brief, stage_name, samples)
+    device = gpu(scene)
     n = brief['fps'] * brief['seconds']
     scene.frame_start, scene.frame_end = 1, n + (1 if brief['loop'] else 0)
     scene.render.filepath = str(stage / 'frames' / 'frame-####')
@@ -553,13 +575,15 @@ def render(job, stage_name, samples):
     elapsed = time.perf_counter() - start
     frames = sorted((stage / 'frames').glob('frame-*.png'))
     sample = frames[::max(1, len(frames) // 48)]
-    stats = frame_stats(sample)
-    kit = Kit({'job': str(job), 'brief': brief, 'size': stage_size(brief['orientation'], stage_name)})
+    matte = rgba(brief['matte'])[:3] if brief.get('transparent') else None
+    stats = frame_stats(sample, matte=matte)
+    kit = Kit({'job': str(job), 'brief': brief, 'size': stage_size(brief, stage_name)})
     pairs = pair_references(kit, frames[:n][::max(1, n // 36)], stage)
     seam = None
     if brief['loop']:
         import numpy as np
-        a, b = pixels(frames[0], 64), pixels(frames[-1], 64)
+        a, _ = pixels(frames[0], 64, matte=matte)
+        b, _ = pixels(frames[-1], 64, matte=matte)
         seam = round(float(np.abs(a - b).mean()), 5)
         typical = [s['change_from_previous'] for s in stats if 'change_from_previous' in s]
         seam = {'first_vs_extra_frame': seam, 'typical_sampled_change': round(sorted(typical)[len(typical) // 2], 5) if typical else None}

@@ -14,10 +14,10 @@ FPS_CHOICES = (24, 30, 60, 120)
 STAGES = ('probe', 'preview', 'master')
 
 
-def stage_size(orientation: str, stage: str) -> tuple[int, int]:
-    width, height = MASTER_SIZES[orientation]
+def stage_size(brief: dict, stage: str) -> tuple[int, int]:
+    width, height = brief.get('size', MASTER_SIZES[brief['orientation']])
     if stage in ('probe', 'preview'):
-        return (width // 3) // 2 * 2, (height // 3) // 2 * 2
+        return ((width + 5) // 6) * 2, ((height + 5) // 6) * 2
     if stage == 'master':
         return width, height
     raise ValueError(f'Unknown render stage: {stage}')

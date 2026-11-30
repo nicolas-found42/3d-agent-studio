@@ -1,6 +1,7 @@
 import asyncio
 import base64
 from contextlib import redirect_stdout
+import importlib.util
 from io import StringIO
 import json
 import os
@@ -9,9 +10,12 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from agent_studio import assets, ingest, pipeline, scriptcheck, worker
+from agent_studio.formats import MASTER_SIZES, stage_size
 
 GOOD_SCRIPT = '''
 import math
@@ -23,6 +27,13 @@ def build(kit):
     kit.spin(cube, 'Z', 1)
     kit.sun(40, 30, 3)
     kit.camera((0, -5, 2), (0, 0, 0.5))
+'''
+ALPHA_SCRIPT = '''
+def build(kit):
+    cube = kit.box('Coral cube', 1.3, material=kit.emissive('Coral', '#F15C44', 0.8), bevel=0.08)
+    kit.spin(cube, 'Z', 1)
+    kit.camera((3, -5, 2.3), (0, 0, 0), ortho_scale=3.5)
+    kit.render(motion_blur=False)
 '''
 HAVE_FFMPEG = bool(shutil.which('ffmpeg') and shutil.which('ffprobe'))
 
@@ -42,6 +53,8 @@ class Brief(unittest.TestCase):
         self.assertEqual((b['orientation'], b['seconds'], b['fps'], b['loop']), ('vertical', 6, 24, False))
         self.assertEqual(b['budget_minutes'], {'probe': 5, 'draft': 10, 'master': 10})
         self.assertEqual(b['max_references'], 40)
+        self.assertEqual((b['transparent'], b['matte']), (False, '#101010'))
+        self.assertNotIn('size', b)
         b = pipeline.validate_brief({'prompt': 'x', 'references': ['ref-0123456789abcdef'], 'budget_minutes': {'master': 60}})
         self.assertEqual(b['references'], [{'id': 'ref-0123456789abcdef'}])
         self.assertEqual(b['budget_minutes']['master'], 60)
@@ -50,6 +63,74 @@ class Brief(unittest.TestCase):
         for orientation in ('vertical', 'horizontal', 'square', 'portrait', 'ultrawide'):
             for fps in (24, 30, 60, 120):
                 self.assertEqual(pipeline.validate_brief({'prompt': 'x', 'orientation': orientation, 'fps': fps})['fps'], fps)
+
+    def test_alpha_and_size_contract(self):
+        b = pipeline.validate_brief({'prompt': 'x', 'orientation': 'square', 'transparent': True,
+                                     'matte': '#aB12C9', 'size': [722, 722], 'extras': ['webm', 'prores']})
+        self.assertTrue(b['transparent'])
+        self.assertEqual(b['matte'], '#aB12C9')
+        self.assertEqual(b['extras'], ['prores', 'webm'])
+        self.assertEqual(stage_size(b, 'master'), (722, 722))
+        for stage in ('probe', 'preview'):
+            self.assertEqual(stage_size(b, stage), (242, 242))
+        for orientation, master in MASTER_SIZES.items():
+            self.assertEqual(stage_size({'orientation': orientation}, 'master'), master)
+            self.assertEqual(stage_size({'orientation': orientation}, 'preview'), tuple(d // 3 for d in master))
+        for size in ([64, 64], [3840, 3840], [1010, 1000]):
+            pipeline.validate_brief({'prompt': 'x', 'orientation': 'square', 'size': size})
+        for key, invalid in {
+            'transparent': ['true', 1, None],
+            'matte': ['101010', '#abc', '#gg0000', '#101010ff', '#101010\n', 101010],
+            'size': [None, [720], [720, 720, 720], [720.0, 720], [True, 64],
+                     [721, 720], [62, 62], [3842, 3842], [1012, 1000]],
+        }.items():
+            for value in invalid:
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, key):
+                    pipeline.validate_brief({'prompt': 'x', 'orientation': 'square', key: value})
+
+    def test_configure_enforces_alpha_and_size(self):
+        spec = importlib.util.spec_from_file_location('runner', pipeline.HERE / 'runner.py')
+        runner = importlib.util.module_from_spec(spec)
+        with patch.object(sys, 'path', sys.path.copy()), patch.dict(sys.modules, {
+            'bpy': SimpleNamespace(), 'mathutils': SimpleNamespace(Vector=None),
+            'agent_studio.kit': SimpleNamespace(Kit=None, rgba=None),
+        }):
+            spec.loader.exec_module(runner)
+        render = SimpleNamespace(image_settings=SimpleNamespace())
+        scene = SimpleNamespace(render=render, cycles=SimpleNamespace())
+        b = pipeline.validate_brief({'prompt': 'x', 'orientation': 'square', 'size': [722, 722]})
+        for transparent in (False, True):
+            for stage, size in (('probe', 242), ('preview', 242), ('master', 722)):
+                with self.subTest(transparent=transparent, stage=stage):
+                    brief = {**b, 'transparent': transparent}
+                    runner.configure(scene, brief, stage, 16, transparent_requested=transparent)
+                    self.assertEqual((render.resolution_x, render.resolution_y), (size, size))
+                    self.assertIs(render.film_transparent, transparent)
+                    self.assertEqual(render.image_settings.file_format, 'PNG')
+                    self.assertEqual(render.image_settings.color_mode, 'RGBA' if transparent else 'RGB')
+                    self.assertEqual(render.image_settings.color_depth, '16' if transparent and stage == 'master' else '8')
+                    with self.assertRaisesRegex(ValueError, r'brief\.transparent governs the render'):
+                        runner.configure(scene, brief, stage, 16, transparent_requested=not transparent)
+
+    def test_frame_paths_checks_png_color_type(self):
+        import struct
+
+        with TemporaryDirectory() as home:
+            stage = Path(home)
+            frames = stage / 'frames'
+            frames.mkdir()
+            plate = frames / 'frame-0001.png'
+            header = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' + struct.pack('>II', 72, 72)
+            for transparent, color_type in ((False, 2), (True, 6)):
+                plate.write_bytes(header + bytes((8, color_type)))
+                self.assertEqual(worker.frame_paths(stage, 1, (72, 72), transparent=transparent), [plate])
+                with self.assertRaisesRegex(ValueError, 'expected (RGB|RGBA) PNG'):
+                    worker.frame_paths(stage, 1, (72, 72), transparent=not transparent)
+
+    def test_uniform_alpha_warning_replaces_dark_warning(self):
+        stats = [{'file': 'frame.png', 'mean_luminance': 0.0, 'clipped_fraction': 0, 'alpha_std': 0}]
+        self.assertIn('nearly black', worker.frame_warnings(stats)[0])
+        self.assertEqual(worker.frame_warnings(stats, transparent=True), ['frames carry no transparency'])
 
     def test_rejections(self):
         bad = [
@@ -325,12 +406,17 @@ assert cut.data.splines[0].type == 'POLY'
 kit.key(cut.data, 'bevel_factor_end', [(1, 0), (21, 1)])
 assert cut.data.name in scene_stats(kit.scene)['animated']
 assert kit.glow().inputs['Type'].default_value == 'Fog Glow'
+assert kit.transparent_requested is None
+kit.render(transparent=True)
+assert kit.transparent_requested is True
+kit.render(transparent=False)
+assert kit.transparent_requested is False
 
 for extent in (((-1, -30, -1), (3, 5, 14)), ((-10000, -10000, 0), (10000, 10000, 2))):
     lo, hi = map(Vector, extent)
     centre = (lo + hi) / 2
     for orientation in MASTER_SIZES:
-        kit.scene.render.resolution_x, kit.scene.render.resolution_y = stage_size(orientation, 'preview')
+        kit.scene.render.resolution_x, kit.scene.render.resolution_y = stage_size({{'orientation': orientation}}, 'preview')
         top = proof_camera('Top', centre + Vector((0, 0, 1)), centre, ortho=1)
         oblique = proof_camera('Oblique', centre + Vector((1, -1, 0.9)), centre)
         for camera in (top, oblique):
@@ -486,6 +572,144 @@ with TemporaryDirectory() as tmp:
             self.assertEqual(out['probe']['state'], 'failed')
             self.assertIn('probe exceeded its 1 min budget', out['probe']['error'])
             self.assertIsNone(out['editable_blend'])
+
+    def test_prores_premultiplies_and_webm_preserves_straight_alpha(self):
+        with TemporaryDirectory() as home, redirect_stdout(StringIO()):
+            stage = Path(home)
+            frames = stage / 'frames'
+            frames.mkdir()
+            bins = pipeline.executables()
+            rgba = bytes((200, 100, 40, 128)) * 64 * 64
+            subprocess.run([bins['ffmpeg'], '-nostdin', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba',
+                            '-s', '64x64', '-i', '-', '-pix_fmt', 'rgba64be', '-update', '1', frames / 'frame-0001.png'],
+                           input=rgba, check=True)
+            for n in range(2, 61):
+                (frames / f'frame-{n:04d}.png').hardlink_to(frames / 'frame-0001.png')
+            for codec, artifact, decoder, expected in (
+                ('prores', 'master.mov', [], [100, 50, 20, 128]),
+                ('vp9', 'master.webm', ['-c:v', 'libvpx-vp9'], [200, 100, 40, 128]),
+            ):
+                with self.subTest(codec=codec):
+                    worker.encode_extra(bins, stage, 60, 30, (64, 64), codec, transparent=True)
+                    decoded = subprocess.run([bins['ffmpeg'], '-nostdin', '-v', 'error', *decoder, '-i', stage / artifact,
+                                              '-frames:v', '1', '-pix_fmt', 'rgba', '-f', 'rawvideo', '-'],
+                                             capture_output=True, check=True).stdout
+                    self.assertEqual(len(decoded), len(rgba))
+                    actual = list(decoded[:4])
+                    self.assertLessEqual(max(abs(a - b) for a, b in zip(actual, expected)), 5, actual)
+
+    def test_conflicting_transparency_fails_before_saving(self):
+        with TemporaryDirectory() as home:
+            script = Path(home) / 'scene.py'
+            script.write_text(ALPHA_SCRIPT.replace('motion_blur=False', 'transparent=True'))
+            result = self.cli(home, 'probe', '{"prompt":"x"}', str(script), '--wait')
+            self.assertNotEqual(result.returncode, 0)
+            job = json.loads(result.stdout)
+            self.assertEqual(job['probe']['state'], 'failed')
+            self.assertIn('brief.transparent governs the render', job['probe']['error'])
+            self.assertIsNone(job['editable_blend'])
+
+    def test_transparent_native_master(self):
+        with TemporaryDirectory() as home:
+            bins = pipeline.executables()
+            script = Path(home) / 'alpha_scene.py'
+            script.write_text(ALPHA_SCRIPT)
+            ref = Path(home) / 'reference.png'
+            subprocess.run([bins['ffmpeg'], '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+                            'color=c=0xF15C44:s=240x240', '-frames:v', '1', '-update', '1', ref], check=True)
+            reference = ingest.ingest(Path(home), str(ref), 'palette')
+            brief = {'prompt': 'An isolated coral cube turning in place', 'orientation': 'square', 'seconds': 2,
+                     'fps': 60, 'samples': {'preview': 8, 'master': 16}, 'transparent': True, 'matte': '#345672',
+                     'extras': ['prores', 'webm'], 'size': [720, 720], 'references': [reference['id']]}
+
+            def command(*args):
+                result = self.cli(home, *args)
+                self.assertEqual(result.returncode, 0, result.stdout[-3000:] + result.stderr[-1000:])
+                return json.loads(result.stdout)
+
+            def decoded(path, pix_fmt, decoder=(), filters=()):
+                return subprocess.run([bins['ffmpeg'], '-nostdin', '-v', 'error', *decoder, '-i', path, *filters,
+                                       '-frames:v', '1', '-pix_fmt', pix_fmt, '-f', 'rawvideo', '-'],
+                                      capture_output=True, check=True).stdout
+
+            draft = command('draft', json.dumps(brief), str(script), '--wait')
+            preview = draft['preview']
+            self.assertEqual(draft['probe']['estimate']['measured']['width'], 240)
+            self.assertEqual(preview['qc']['video']['width'], 240)
+            plate = Path(preview['frames_directory']) / 'frame-0001.png'
+            self.assertEqual(plate.read_bytes()[24:26], b'\x08\x06')
+            boards = {'timeline.jpg', 'angles.jpg', 'references.jpg'}
+            self.assertEqual(set(preview['review_hashes']), boards)
+            approved = json.dumps({'hashes': preview['review_hashes'],
+                                   'notes': 'Centered coral subject, clear checkerboard, and a coral palette reference.'})
+            done = command('finalize', draft['job_id'], approved, '--wait')
+            master = done['master']
+            self.assertEqual((master['plan']['width'], master['plan']['height'], master['plan']['samples']), (720, 720, 16))
+            qc = master['qc']
+            self.assertTrue(qc['passed'])
+            self.assertTrue(qc['flattened'])
+            self.assertEqual(qc['matte'], '#345672')
+            self.assertEqual(set(qc['alpha']), {'mean_alpha', 'alpha_std', 'alpha_nonzero_fraction'})
+            self.assertGreater(qc['alpha']['alpha_std'], 0.01)
+            self.assertFalse(any('nearly black' in warning for warning in qc['warnings']))
+            self.assertEqual(qc['video']['frames'], 120)
+            stage = Path(master['directory'])
+            self.assertEqual((stage / 'proofs' / 'angle-01-wide.png').read_bytes()[24:26], b'\x10\x06')
+            for artifact, codec, profiles, pixel_formats, decoder in (
+                ('master.mov', 'prores', ['4444'], ['yuva444p10le', 'yuva444p12le'], ()),
+                ('master.webm', 'vp9', ['Profile 0'], ['yuva420p'], ('-codec:v', 'libvpx-vp9')),
+            ):
+                with self.subTest(artifact=artifact):
+                    path = master['artifacts'][artifact]
+                    result = subprocess.run([bins['ffprobe'], '-v', 'error', *decoder, '-show_entries',
+                                             'stream=codec_name,profile,pix_fmt,width,height,avg_frame_rate',
+                                             '-of', 'json', path], capture_output=True, check=True)
+                    stream, = json.loads(result.stdout)['streams']
+                    self.assertEqual(stream['codec_name'], codec)
+                    self.assertIn(stream['profile'], profiles)
+                    self.assertIn(stream['pix_fmt'], pixel_formats)
+                    self.assertEqual((stream['width'], stream['height'], stream['avg_frame_rate']), (720, 720, '60/1'))
+                    alpha = decoded(path, 'gray', decoder, ('-vf', 'alphaextract'))
+                    self.assertEqual(len(alpha), 720 * 720)
+                    self.assertLess(min(alpha), 5)
+                    self.assertGreater(max(alpha), 250)
+
+            for name in boards | {'cover.png'}:
+                with self.subTest(board=name):
+                    rgb = decoded(master['artifacts'][name], 'rgb24')
+                    self.assertGreater(len(set(rgb)), 20)
+                    self.assertIn(bytes((58, 58, 58)), rgb)
+                    self.assertIn(bytes((76, 76, 76)), rgb)
+            flat = decoded(master['artifacts']['reel.mp4'], 'rgb24')
+            self.assertLessEqual(max(abs(a - b) for a, b in zip(flat[:3], (52, 86, 114))), 5, list(flat[:3]))
+            blend = subprocess.run([bins['blender'], '-b', done['editable_blend'], '--disable-autoexec',
+                                    '--python-exit-code', '1', '--python-expr',
+                                    "import bpy; r = bpy.context.scene.render; assert r.film_transparent; "
+                                    "assert (r.resolution_x, r.resolution_y) == (720, 720); "
+                                    "assert (r.image_settings.color_mode, r.image_settings.color_depth) == ('RGBA', '16')"],
+                                   capture_output=True, text=True, timeout=60, env=pipeline.render_env())
+            self.assertEqual(blend.returncode, 0, blend.stdout + blend.stderr)
+
+    def test_shipped_snowflake_keeps_opaque_probe_and_draft(self):
+        with TemporaryDirectory() as home:
+            example = pipeline.EXAMPLES / 'snowflake-growth'
+            brief = pipeline.read(example / 'example.json')['brief'] | {'seconds': 2, 'fps': 24, 'samples': {'preview': 8}}
+            result = self.cli(home, 'draft', json.dumps(brief), str(example / 'scene.py'), '--wait')
+            self.assertEqual(result.returncode, 0, result.stdout[-3000:] + result.stderr[-1000:])
+            job = json.loads(result.stdout)
+            self.assertEqual(job['probe']['state'], 'ready')
+            preview = job['preview']
+            self.assertEqual(preview['state'], 'ready')
+            plate = Path(preview['frames_directory']) / 'frame-0001.png'
+            self.assertEqual(plate.read_bytes()[24:26], b'\x08\x02')
+            qc = preview['qc']
+            self.assertEqual(qc['warnings'], [])
+            self.assertNotIn('alpha', qc)
+            self.assertNotIn('flattened', qc)
+            self.assertEqual({k: v for k, v in qc['video'].items() if k != 'size_bytes'},
+                             {'frames': 48, 'duration_seconds': 2.0, 'fps': 24, 'width': 360, 'height': 360,
+                              'codec': 'h264', 'profile': 'High', 'color': 'bt709/tv', 'pixel_format': 'yuv420p',
+                              'fast_start': True, 'silent': True})
 
 
 if __name__ == '__main__':

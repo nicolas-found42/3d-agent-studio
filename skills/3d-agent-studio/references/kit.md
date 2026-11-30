@@ -223,7 +223,7 @@ Conventions the studio relies on:
 - `kit.glow(strength=0.35, size=0.25, threshold=1.0)`  
   Add fog glow to bright pixels in a new scene compositor and return its Glare node. For a custom compositor, configure the Glare node in that graph directly.
 - `kit.render(engine=None, motion_blur=None, shutter=None, exposure=None, look=None, bounces=None, transparent=None, film_filter=None, view_transform=None, gamma=None, freestyle=None, line_thickness=1.5, line_color='#111111', volume_step=None)`  
-  Override render defaults. engine='EEVEE' for toon/stylized looks; look is an AgX look such as 'AgX - Punchy' or 'AgX - Base Contrast'. Samples are controlled by the studio stage.
+  Override render defaults. engine='EEVEE' for toon/stylized looks; look is an AgX look such as 'AgX - Punchy' or 'AgX - Base Contrast'. Samples are controlled by the studio stage. Set transparency in the brief. An explicit transparent argument must agree with the brief.
 
 ## Utilities
 
