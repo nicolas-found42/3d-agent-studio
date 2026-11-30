@@ -1,10 +1,12 @@
 # Investigate a past Studio failure
 
-Studio’s local journal records the progress of authoring operations and render attempts. It joins CLI and MCP requests to the detached worker using an operation ID, then distinguishes the probe, preview, and master attempts using stage attempt IDs. The journal is available even when a failed preparation removed its job directory. The stage state, evidence hashes, and decoded QC files still determine whether a render completed successfully.
+Recover the last confirmed step in a failed Studio operation. Start with a [job root](learn.md#jobs-and-job-roots), a time window, and any IDs you have. The [operation history](learn.md#operation-history) can include requests that failed before their job directory was committed.
 
 ## Retrieve evidence
 
-Set the root to the same directory the original CLI or MCP server used. `doctor` and `studio_doctor` report the configured root and the **current** runtime versions. These versions can differ from the versions used by a historical job.
+In Workbench, open **Diagnostics** and filter by job or operation ID. Use the CLI or MCP when you need to script retrieval or compare two runs. Use the same [job root](learn.md#jobs-and-job-roots) for every request.
+
+Set the root to the same directory the original CLI or MCP server used. [`doctor`](reference/cli.md#doctor) and [`studio_doctor`](../skills/3d-agent-studio/references/operations.md#studio_doctor) report the configured root and the **current** runtime versions. These versions can differ from the versions used by a historical job.
 
 ```sh
 studio_root='/absolute/path/to/studio-jobs'
@@ -12,7 +14,7 @@ uv run --locked 3d-agent-studio --output-root "$studio_root" diagnostics \
   --since '2026-11-27T12:00:00Z' --until '2026-11-27T14:00:00Z' --limit 50
 ```
 
-The CLI and read-only `studio_diagnostics` MCP tool accept a job or operation ID, start and end timestamps with offsets, and a page size from 1 to 500. Use `--after` or `after` with each returned `next_after`. Reuse the same time bounds and filters for each page. The start is inclusive and the end is exclusive.
+The CLI and read-only [`studio_diagnostics`](../skills/3d-agent-studio/references/operations.md#studio_diagnostics) MCP tool accept a job or operation ID, start and end timestamps with offsets, and a page size from 1 to 500. Use `--after` or `after` with each returned `next_after`. Reuse the same time bounds and filters for each page. The start is inclusive and the end is exclusive. Set the shell variables below from the job ID or an operation ID returned by the journal.
 
 ```sh
 uv run --locked 3d-agent-studio --output-root "$studio_root" diagnostics --job "$studio_job"
@@ -24,7 +26,7 @@ uv run --locked 3d-agent-studio --output-root "$studio_root" status "$studio_job
 - `job_sources` reports present, readable, absent, or unavailable current state and raw-log sources for a known job directory. The journal query time filter applies to events. State snapshots describe the latest state at retrieval.
 - An operation groups one request and any stages it queues. A stage attempt ID ties its queued record to the worker and dependency events. A later manual request has its own operation ID. Follow the job ID across requests. If a request opened before its job ID was known, switch from the job filter to the operation filter to include intake.
 - `at` is Unix wall time in seconds. Event IDs order committed journal writes. `elapsed_ms` uses a process-local monotonic clock and starts at the emitter’s opening. A parent’s worker-spawn receipt can be written after the worker has started. Use identifiers and process boundaries to establish relationships before interpreting timestamp order.
-- `returned` is the successful return of a CLI or MCP operation. It can mean a stage was queued. `stage_ready` records a successful stage state commit. A nonzero dependency exit identifies the failed command class. For a timeout, `outcome` distinguishes the subprocess timeout from the stage’s remaining budget. A worker start with no terminal event leaves its outcome unknown. Check state and raw logs for independent evidence.
+- `returned` is the successful return of a Studio operation. It can mean a stage was queued. `stage_ready` records a successful stage state commit. A nonzero dependency exit identifies the failed command class. For a timeout, `outcome` distinguishes the subprocess timeout from the stage’s remaining budget. A worker start with no terminal event leaves its outcome unknown. Check state and raw logs for independent evidence.
 
 ## Investigation sequence
 
@@ -45,7 +47,7 @@ The areas below were inspected in source. Runtime claims identify the verificati
 | Asset providers and cache | [Asset resolution](../src/agent_studio/assets.py). `<root>/assets-cache/` holds checked asset manifests. Fetch, retry, HTTP code, cache race, hit and commit events appear in the owning job’s operation. | Existing tests exercise license, resolver and cache behavior with local fixtures. Provider availability and third-party log retention are external and unknown. URLs and response bodies stay out of the journal. |
 | Queue, renderer and scene kit | [Handoff](../src/agent_studio/pipeline.py), [worker](../src/agent_studio/worker.py), [Blender runner](../src/agent_studio/runner.py), [kit](../src/agent_studio/kit.py). Stage snapshots, detached worker lifecycle, GPU lock timings, process return codes, raw runner logs and timing files. | Worker nonzero exit, termination and deadline exercised locally. Blender render, camera proof and motion measurements are covered by the opt-in render suite. GPU driver internals and historical host logs are outside the journal. |
 | Encoding, QC, comparison and promotion | [Worker](../src/agent_studio/worker.py) and [pipeline](../src/agent_studio/pipeline.py). FFmpeg/FFprobe outcome, comparison board and commit events, preview integrity, human review evidence and estimated-budget checks. Compare outputs and decoded QC files retain detailed evidence. | The render suite checks a probe, draft, comparison, render promotion and media gates. Review prose and user-provided values remain in the existing private job files. Automated measures cannot establish visual approval. |
-| Acceptance tools, example publishing and CI | [Acceptance runner](../tools/run_acceptance.py), [render verification](render-verification.md), [documentation workflow](../.github/workflows/docs.yml). Acceptance receipts and asset review files live where the tool is run. The checked-in examples hold public evidence. GitHub retains documentation workflow results. | Developer workflows have separate output roots and no studio job SLA. List documentation runs with `gh run list -R nicolas-found42/3d-agent-studio --workflow docs.yml`. Actions permissions and retention depend on the repository. |
+| Acceptance tools, example publishing and CI | [Acceptance runner](../tools/run_acceptance.py), [render verification](render-verification.md), [documentation workflow](https://github.com/nicolas-found42/3d-agent-studio/blob/main/.github/workflows/docs.yml). Acceptance receipts and asset review files live where the tool is run. The checked-in examples hold public evidence. GitHub retains documentation workflow results. | Developer workflows have separate output roots and no studio job SLA. List documentation runs with `gh run list -R nicolas-found42/3d-agent-studio --workflow docs.yml`. Actions permissions and retention depend on the repository. |
 
 ## Failure checks
 

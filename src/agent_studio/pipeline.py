@@ -25,7 +25,8 @@ MIN_BLENDER = (5, 2)
 DEFAULT_BUDGET = {'probe': 5, 'draft': 10, 'master': 10}
 DEFAULT_SAMPLES = {'probe': 16, 'preview': 16, 'master': 128}
 STANDARD_FLOOR, FAST_FLOOR = 64, 16
-EXTRAS = ('prores', 'png')
+EXTRAS = ('prores', 'png', 'webm')
+MATTE_PATTERN = r'^#[0-9A-Fa-f]{6}$'
 FIELDS = {
     'prompt': {'type': 'string', 'minLength': 1, 'maxLength': 8000,
                'description': 'What the scene and its animation should show. Required.'},
@@ -34,6 +35,12 @@ FIELDS = {
     'assets': {'type': 'array', 'maxItems': 64, 'default': [], 'items': {'type': 'string'},
                'description': 'Open asset IDs such as polyhaven:sandstone_blocks_05 (see doctor.asset_sources)'},
     'orientation': {'type': 'string', 'enum': list(MASTER_SIZES), 'default': DEFAULT_ORIENTATION},
+    'size': {'type': 'array', 'minItems': 2, 'maxItems': 2,
+             'items': {'type': 'integer', 'minimum': 64, 'maximum': 3840, 'multipleOf': 2},
+             'description': 'Master [width, height], within 1% of the orientation aspect ratio'},
+    'transparent': {'type': 'boolean', 'default': False, 'description': 'Render straight-alpha PNG plates'},
+    'matte': {'type': 'string', 'pattern': MATTE_PATTERN, 'default': '#101010',
+              'description': 'RGB background color used when flattening a transparent render to MP4'},
     'seconds': {'type': 'integer', 'minimum': 2, 'maximum': 30, 'default': 6},
     'loop': {'type': 'boolean', 'default': False},
     'fps': {'type': 'integer', 'enum': list(FPS_CHOICES), 'default': 24},
@@ -47,14 +54,14 @@ FIELDS = {
     'samples': {'type': 'object', 'default': {},
                 'description': 'Optional Cycles samples per stage: preview, master (1-4096)'},
     'extras': {'type': 'array', 'items': {'type': 'string', 'enum': list(EXTRAS)}, 'default': [],
-               'description': 'Extra master outputs: prores (ProRes 4444 .mov), png (keep the PNG frames)'},
+               'description': 'Extra master outputs: prores (ProRes 4444 .mov), png (keep the PNG frames), webm (VP9 .webm)'},
     'parent': {'type': ['string', 'null'], 'default': None, 'description': 'Job ID this revises'},
     'max_references': {'type': 'integer', 'minimum': 1, 'maximum': 500, 'default': 40},
 }
 DEFAULTS = {k: v['default'] for k, v in FIELDS.items() if 'default' in v}
 JOB = re.compile('[a-f0-9]{32}')
 RUNTIME_OVERRIDES = {name: 'STUDIO_' + name.upper() for name in ('blender', 'ffmpeg', 'ffprobe')}
-CODE_FILES = ('pipeline.py', 'worker.py', 'runner.py', 'kit.py', 'formats.py', 'scriptcheck.py')
+CODE_FILES = ('pipeline.py', 'worker.py', 'runner.py', 'kit.py', 'formats.py', 'scriptcheck.py', 'scene_sandbox.py')
 
 
 def output_root(value):
@@ -85,13 +92,24 @@ def validate_brief(raw):
     if not isinstance(title, str) or not re.fullmatch(r'[ -~]{0,48}', title):
         raise ValueError('title must be at most 48 printable ASCII characters')
     spec['title'] = title.strip()
-    for name in ('loop', 'show_title'):
+    for name in ('loop', 'show_title', 'transparent'):
         if type(spec[name]) is not bool:
             raise ValueError(f'{name} must be true or false')
     if spec['show_title'] and not spec['title']:
         raise ValueError('show_title needs a title')
     if not isinstance(spec['orientation'], str) or spec['orientation'] not in MASTER_SIZES:
         raise ValueError('Invalid orientation: choose ' + ', '.join(f'{k} ({v})' for k, v in ASPECT_LABELS.items()))
+    if 'size' in spec:
+        size = spec['size']
+        if not isinstance(size, list) or len(size) != 2 or any(
+                type(dim) is not int or not 64 <= dim <= 3840 or dim % 2 for dim in size):
+            raise ValueError('size must be [width, height] with even integers from 64 to 3840')
+        width, height = size
+        default_width, default_height = MASTER_SIZES[spec['orientation']]
+        if 100 * abs(width * default_height - height * default_width) > height * default_width:
+            raise ValueError('size aspect ratio must be within 1% of the orientation')
+    if not isinstance(spec['matte'], str) or not re.fullmatch(MATTE_PATTERN, spec['matte']):
+        raise ValueError('matte must be a #RRGGBB hex color')
     _int(spec, 'seconds', 2, 30)
     _int(spec, 'seed', 0, 999999)
     _int(spec, 'max_references', 1, 500)
@@ -112,7 +130,7 @@ def validate_brief(raw):
         raise ValueError('samples accepts preview and master as integers from 1 to 4096')
     extras = spec['extras']
     if not isinstance(extras, list) or any(e not in EXTRAS for e in extras):
-        raise ValueError('extras may contain prores and png')
+        raise ValueError('extras may contain ' + ', '.join(EXTRAS))
     spec['extras'] = sorted(set(extras))
     if spec['parent'] is not None and (not isinstance(spec['parent'], str) or not JOB.fullmatch(spec['parent'])):
         raise ValueError('parent must be a 32-character job ID')
@@ -196,7 +214,7 @@ def doctor(root):
         raise ValueError('Blender {}.{} or newer is required; found: {}'.format(*MIN_BLENDER, versions['blender']))
     if not re.search(r'^\s*V\S*\s+libx264\s', probe('ffmpeg', '-hide_banner', '-encoders'), re.M):
         raise ValueError('FFmpeg must include the libx264 encoder')
-    sizes = {name: {'aspect': ASPECT_LABELS[name], **{stage: dict(zip(('width', 'height'), stage_size(name, stage)))
+    sizes = {name: {'aspect': ASPECT_LABELS[name], **{stage: dict(zip(('width', 'height'), stage_size({'orientation': name}, stage)))
                     for stage in ('preview', 'master')}} for name in MASTER_SIZES}
     return {'output_root': str(root), 'runtime': {n: {'path': bins[n], 'version': versions[n]} for n in bins},
             'orientations': sizes, 'fps': list(FPS_CHOICES), 'libx264': True,
@@ -232,7 +250,8 @@ def evidence(kind, brief, image_refs):
         return ['probe.jpg', 'estimate.json', 'checks.json'] + (['references.jpg'] if image_refs else [])
     boards = review_boards(brief, image_refs)
     return boards + ['reel.mp4', 'cover.png', 'qc.json'] + (['two-cycles.mp4'] if brief['loop'] else []) + \
-        (['master.mov'] if kind == 'master' and 'prores' in brief['extras'] else [])
+        (['master.mov'] if kind == 'master' and 'prores' in brief['extras'] else []) + \
+        (['master.webm'] if kind == 'master' and 'webm' in brief['extras'] else [])
 
 
 def review_boards(brief, image_refs):
@@ -340,7 +359,17 @@ def launch(job, kind, *, operation_id=None, **extra):
     return {'job_id': job.name, 'stage': kind, 'state': 'queued', 'directory': str(stage)}
 
 
-def create_job(root, raw, script):
+def author_scene(raw, generate):
+    """Validate a browser brief and the local runtime before starting automatic authoring."""
+    from . import scene_sandbox
+    brief = validate_brief(raw)
+    executables()
+    scene_sandbox.helper()
+    obs.mark('preparing', phase='author_scene')
+    return generate(brief)
+
+
+def create_job(root, raw, script, *, generated=False):
     from . import assets, ingest, scriptcheck
     obs.mark('validating', check='brief')
     brief = validate_brief(raw)
@@ -365,9 +394,12 @@ def create_job(root, raw, script):
         used = assets.attach(root, job, brief['assets'])
         phase = 'manifest_commit'
         (job / 'scene.py').write_text(script, encoding='utf-8')
-        write(job / 'job.json', {'format': 2, 'brief': brief, 'script_sha256': digest(job / 'scene.py'),
-                                 'references': [r['id'] for r in refs], 'assets': sorted(used),
-                                 'code': code_identity(), 'binaries': binaries, 'created_at': time.time()})
+        manifest = {'format': 2, 'brief': brief, 'script_sha256': digest(job / 'scene.py'),
+                    'references': [r['id'] for r in refs], 'assets': sorted(used),
+                    'code': code_identity(), 'binaries': binaries, 'created_at': time.time()}
+        if generated:
+            manifest['scene_author'] = 'codex'
+        write(job / 'job.json', manifest)
         obs.mark('job_committed', manifest_format=2, parent_job_id=brief['parent'])
     except BaseException as exc:
         shutil.rmtree(job, ignore_errors=True)
@@ -378,12 +410,12 @@ def create_job(root, raw, script):
 
 
 @obs.tracked('probe')
-def start_probe(root, raw, script):
-    return launch(create_job(root, raw, script), 'probe')
+def start_probe(root, raw, script, *, generated=False):
+    return launch(create_job(root, raw, script, generated=generated), 'probe')
 
 
 @obs.tracked('draft')
-def start_draft(root, raw=None, script=None, job_id=None):
+def start_draft(root, raw=None, script=None, job_id=None, *, generated=False):
     """Draft = probe (if not yet run) followed by the full preview sequence."""
     if job_id:
         if raw is not None or script is not None:
@@ -397,7 +429,7 @@ def start_draft(root, raw=None, script=None, job_id=None):
             raise ValueError('Draft already started for this job; use status, or create a new job') from exc
     if raw is None or script is None:
         raise ValueError('A new draft needs a brief and a scene script')
-    return launch(create_job(root, raw, script), 'probe', then='preview')
+    return launch(create_job(root, raw, script, generated=generated), 'probe', then='preview')
 
 
 def predict(estimate, pixels, samples, frames, *, loop=False, prores=False):
@@ -423,7 +455,7 @@ def master_plan(job, budget_minutes=None, quality=None, samples=None):
     manifest = job_manifest(job)
     brief = manifest['brief']
     estimate = read(job / 'probe' / 'estimate.json')
-    w, h = stage_size(brief['orientation'], 'master')
+    w, h = stage_size(brief, 'master')
     frames = brief['seconds'] * brief['fps'] + (1 if brief['loop'] else 0)
     budget = 60 * (budget_minutes or brief['budget_minutes']['master'])
     quality = quality or brief['quality']
@@ -613,27 +645,36 @@ def example_index():
     return read(path) if path.is_file() else []
 
 
-def examples(query='', tags=None, limit=8, include_script=False):
-    """Rank examples by overlap with the query words and tags; never returns more than 12."""
+def ranked_examples(entries, query='', tags=None, *, matches_only=False):
     if not isinstance(query, str) or len(query) > 2000:
         raise ValueError('query must be text up to 2000 characters')
     tags = [t.lower() for t in (tags or [])]
-    if type(limit) is not int or not 1 <= limit <= 12:
-        raise ValueError('limit must be an integer from 1 to 12')
     words = set(re.findall(r'[a-z0-9]+', query.lower()))
     scored = []
-    for entry in example_index():
+    for entry in entries:
         hay = ' '.join([entry['slug'], entry['title'], entry['prompt'], entry['category'],
                         ' '.join(entry['tags'].values() if isinstance(entry['tags'], dict) else entry['tags'])]).lower()
         tokens = set(re.findall(r'[a-z0-9]+', hay))
         tag_values = {str(v).lower() for v in (entry['tags'].values() if isinstance(entry['tags'], dict) else entry['tags'])}
         if tags and not all(t in tag_values or t == entry['category'] for t in tags):
             continue
-        score = len(words & tokens) + (2 if entry['category'] in words else 0)
+        overlap = words & tokens
+        if matches_only and query.strip() and not overlap:
+            continue
+        score = len(overlap) + (2 if entry['category'] in words else 0)
         scored.append((score, entry['slug'], entry))
     scored.sort(key=lambda s: (-s[0], s[1]))
+    return [entry for _, _, entry in scored]
+
+
+def examples(query='', tags=None, limit=8, include_script=False):
+    """Rank examples by overlap with the query words and tags; never returns more than 12."""
+    if type(limit) is not int or not 1 <= limit <= 12:
+        raise ValueError('limit must be an integer from 1 to 12')
+    entries = example_index()
     out = []
-    for _, slug, entry in scored[:limit]:
+    for entry in ranked_examples(entries, query, tags)[:limit]:
+        slug = entry['slug']
         folder = EXAMPLES / slug
         item = {**entry, 'script_path': str(folder / 'scene.py'),
                 'poster': str(folder / 'poster.jpg') if (folder / 'poster.jpg').is_file() else None,
@@ -641,5 +682,5 @@ def examples(query='', tags=None, limit=8, include_script=False):
         if include_script:
             item['script'] = (folder / 'scene.py').read_text(encoding='utf-8')
         out.append(item)
-    categories = sorted({e['category'] for e in example_index()})
-    return {'results': out, 'categories': categories, 'total': len(example_index())}
+    categories = sorted({e['category'] for e in entries})
+    return {'results': out, 'categories': categories, 'total': len(entries)}

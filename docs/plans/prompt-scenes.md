@@ -1,6 +1,6 @@
 # Plan: prompt-driven scenes (v0.3.0)
 
-Agreed in the November 24, 2026 design interview. Implementation and visual verification landed in [PR #11](https://github.com/nicolas-found42/3d-agent-studio/pull/11). [v0.3.0](https://github.com/nicolas-found42/3d-agent-studio/releases/tag/v0.3.0) is published. See [status and handoff](#status-and-handoff).
+Agreed in the November 24, 2026 design interview. Implementation and visual verification landed in [PR #11](https://github.com/nicolas-found42/3d-agent-studio/pull/11). [v0.3.0](https://github.com/nicolas-found42/3d-agent-studio/releases/tag/v0.3.0) is published. See [status and handoff](#status-and-handoff). This is the release design record. Use the [current Studio documentation](../learn.md) for behavior in newer checkouts.
 
 ## Goal
 

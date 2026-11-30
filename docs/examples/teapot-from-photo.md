@@ -16,6 +16,4 @@ One subject photo guides the charcoal glaze, red trim, and rounded silhouette. T
 
 [MP4 clip](../../acceptance/teapot-from-photo/result/clip.mp4) · [Scenario and brief](../../acceptance/teapot-from-photo/acceptance.json) · [Scene script](../../acceptance/teapot-from-photo/scene.py) · [Reference board](../../acceptance/teapot-from-photo/result/references.jpg) · [Photo credit](../../acceptance/teapot-from-photo/inputs/CREDITS.txt) · [Review record](../../acceptance/teapot-from-photo/result/review.json)
 
-On GitHub, open the MP4 link and choose **View raw** or **Download raw file**.
-
 [Back to all case studies](../examples.md)

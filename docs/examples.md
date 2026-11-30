@@ -2,9 +2,11 @@
 
 <a id="rendered-examples"></a>
 
-Explore all six end-to-end Studio runs. Each case includes a draft, a brief, a scene script, and review evidence.
+These six acceptance renders exercise different inputs, animation techniques, and review boards. Open a case for its draft and source files.
 
 [Browse the shipped example library](example-library.md) · [Reproduce an acceptance case](../acceptance/README.md#reproduce-a-scenario)
+
+On GitHub, open an MP4 link and choose **View raw** or **Download raw file**.
 
 <div class="studio-samples studio-gallery-index" markdown="1">
 
@@ -24,7 +26,7 @@ Warm daylight travels across the stone aisle as the camera moves through pointed
 
 [![An orange fox curled up in the snow](../acceptance/fox-asleep/result/poster.jpg)](examples/fox-asleep.md)
 
-A fox breathes while snow falls around it. The four-second loop was also rendered as a 1080p master and checked over two cycles.
+A sleeping fox with breathing, snowfall, and loop-seam evidence.
 
 </div>
 
@@ -34,7 +36,7 @@ A fox breathes while snow falls around it. The four-second loop was also rendere
 
 [![A dark glazed teapot with red trim on a studio table](../acceptance/teapot-from-photo/result/poster.jpg)](examples/teapot-from-photo.md)
 
-One subject photo guides the charcoal glaze, red trim, and rounded silhouette. The reference board pairs the photo with the closest render frame.
+A modeled teapot based on one photograph.
 
 </div>
 
@@ -44,10 +46,9 @@ One subject photo guides the charcoal glaze, red trim, and rounded silhouette. T
 
 [![A dimensional area chart inside an illuminated exhibit case](../acceptance/village-motives/result/poster.jpg)](examples/village-motives.md)
 
-A physical chart builds from 90 days of simulation data. The scene also uses an SVG emblem, a font, and a shot list.
+A time-series chart built from simulation data.
 
 </div>
-
 
 <div class="studio-sample" markdown="1">
 
@@ -71,6 +72,8 @@ Two photographs and a basalt model shape a stylized glacial waterfall.
 
 </div>
 
-## Browse all 36 scenes
+## Browse the example library
+
+<a id="browse-all-36-scenes"></a>
 
 The [example library](example-library.md) contains a playable draft, prompt, scene script, and review record for each shipped scene.

@@ -194,6 +194,7 @@ class Kit:
         self.width, self.height = ctx['size']
         self.aspect = self.width / self.height
         self.scene = bpy.context.scene
+        self._transparent_requested = None
         self._mats = {}
         inputs = self.job / 'inputs'
         manifest = json.loads((inputs / 'manifest.json').read_text()) if (inputs / 'manifest.json').is_file() else []
@@ -1767,7 +1768,8 @@ class Kit:
                transparent=None, film_filter=None, view_transform=None, gamma=None, freestyle=None,
                line_thickness=1.5, line_color='#111111', volume_step=None):
         """Override render defaults. engine='EEVEE' for toon/stylized looks; look is an AgX look such
-        as 'AgX - Punchy' or 'AgX - Base Contrast'. Samples are controlled by the studio stage."""
+        as 'AgX - Punchy' or 'AgX - Base Contrast'. Samples are controlled by the studio stage.
+        Set transparency in the brief. An explicit transparent argument must agree with the brief."""
         sc = self.scene
         if engine:
             sc.render.engine = {'EEVEE': 'BLENDER_EEVEE', 'CYCLES': 'CYCLES', 'WORKBENCH': 'BLENDER_WORKBENCH'}.get(engine.upper(), engine)
@@ -1786,6 +1788,7 @@ class Kit:
         if bounces is not None:
             sc.cycles.max_bounces = bounces
         if transparent is not None:
+            self._transparent_requested = transparent
             sc.render.film_transparent = transparent
         if film_filter is not None:
             sc.cycles.filter_width = film_filter

@@ -20,7 +20,7 @@ Studio uses a short animated WebP made from the shipped Gothic Nave draft. The r
 
 PyVista Tutorial builds docs on pull requests and deploys from `main` using the official Pages artifact and deployment actions. MkDocs demonstrates a strict build on pull requests. We tested the same approach locally and found that ordinary MkDocs strict mode left 47 repository directory links unrecognized. Studio now stages the canonical files in repository-relative layout and uses explicit Markdown, media, or source-file targets. The final builder is Zensical, the maintained successor to Material for MkDocs. It checks document paths and anchors and produces a static artifact the same GitHub actions can deploy. [PyVista workflow](https://github.com/pyvista/pyvista-tutorial/blob/fa940b5a3a2aeb92ca849be0e06b307b62d004b6/.github/workflows/doc.yml) · [MkDocs workflow](https://github.com/mkdocs/mkdocs/blob/2426e7c8978535e6a636413819c79f970c7ffce1/.github/workflows/docs.yml) · [Zensical migration and compatibility](https://zensical.org/docs/compatibility/mkdocs/migration/) · [Zensical validation](https://zensical.org/docs/setup/validation/) · [GitHub Pages publishing](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
 
-GitHub returned HTTP 404 for the Studio project site during research. Repository Pages setup and a successful GitHub Actions deployment are required before linking the live site from the README.
+The Studio project URL returned HTTP 404 at this stage of the research. The repository subsequently added its Pages deployment workflow. See [current build and publishing instructions](../publishing.md).
 
 ## Navigation and visual style
 

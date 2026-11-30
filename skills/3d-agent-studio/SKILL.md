@@ -1,56 +1,36 @@
 ---
 name: 3d-agent-studio
-description: Turn any prompt, with or without reference photos, videos, models, data, logos or shot lists, into an animated Blender scene and a silent video, then review and promote it.
+description: Turn prompts and reference photos, videos, models, data, logos or shot lists into an editable Blender animation and silent MP4. Render a draft, inspect the evidence, and promote approved work.
 ---
 
 # 3D Agent Studio
 
-You write the scene. The studio has no presets: you author a Blender Python script, `def build(kit): ...`, and the studio checks it, runs it, saves the editable `.blend`, renders it on the GPU, and gates promotion on your review. Use `studio_*` via MCP or `3d-agent-studio` in a terminal. Read [Operations](references/operations.md) for exact arguments and [the kit reference](references/kit.md) for every helper.
+Author the scene as Python defining `build(kit)`. Use the [MCP tools](references/operations.md#commands-and-mcp-tools) or the CLI. Read the [script contract](references/operations.md#script-contract) before writing Python and use the [scene kit reference](references/kit.md) for signatures.
 
 ## 1. Understand the request
 
-- Restate the subject, setting, mood, motion and camera in a few lines before writing code. If the user points at a project or repository (for example "represent my society sim"), read enough of it to name its real entities, mechanics and look, and put that understanding into the brief's `prompt`. The studio never reads repositories.
-- Ingest every file the user supplies with `studio_ingest(path, role)`: images as `subject`, `style`, `composition`, `palette` or `storyboard`; a video becomes up to 20 scene frames (`max_frames` to change); models are `asset`; CSV/JSON are `data`; SVG is a `logo`; fonts; text shot lists. Look at reference images yourself before modelling. A `style` reference sets the look, not the content; a `subject` reference is what must be recognisable.
-- Pick `orientation` (vertical 9:16, horizontal 16:9, square, portrait 4:5, ultrawide 21:9), `seconds` (2–30), `fps` (24 default; 30, 60, 120), and `loop` only when a seamless loop is wanted. Add open assets by ID in `brief.assets` (`studio_doctor` lists the sources; licenses are checked and credited automatically).
+- Identify the subject, setting, appearance, action, and camera. When a project or repository is the subject, inspect the source and name the real entities and behavior in the prompt.
+- Ingest the supplied files with [`studio_ingest`](references/operations.md#studio_ingest). Open the visual references before modeling and use [input roles](references/operations.md#references) to distinguish content, look, framing, and motion.
+- Set the delivery format, timing, and declared inputs in the [brief](references/operations.md#brief). Validate it with [`studio_brief`](references/operations.md#studio_brief).
 
 ## 2. Study examples, then design
 
-Search `studio_examples` with words from the request. Read scripts from at least three categories with `include_script: true`. If one category dominates the results, search the others by category. Borrow a technique, such as a camera rig or a material recipe, and design the shot around the new brief.
-
-- **Camera:** dolly, orbit, crane, path flythrough, push-in, rack focus, locked-off with subject motion, handheld. Pick the move that reveals the idea; give it a start and an end frame worth stopping on.
-- **Light:** physical sky, HDRI, studio three-point, practicals, single hard key, silhouette, night with emissives, volumetric shafts (`kit.haze`). Light the subject, then the room. Start at sky strength `0.12` outdoors. For a window-lit interior, start near `0.08` with `kit.render(exposure=1)` and judge the probe highlights and shadows.
-- **Material look:** photoreal scans (`kit.textured`), procedural (`kit.procedural`), stylized/toon (`kit.toon` + EEVEE), flat graphic (`kit.flat`), ink lines (`kit.render(freestyle=True)`, `kit.outline`).
-- **Scale and detail:** real-world metres; secondary detail at three scales (silhouette, mid forms, surface). Bevel hard edges. Avoid floating objects and empty voids around the subject.
-- **Abstract requests** (a system, an idea, a dataset): find a physical metaphor with moving parts that map to the real thing, and drive motion from `kit.data(...)` where data exists.
-
-For a data animation with one visible label per step, compute each label's last visible frame before the next label's first frame. `kit.visible` includes both endpoints. Search for Population Bars Time to see this with a camera-mounted legend.
-
-Use `kit.glow()` for compositor fog glow and `kit.tube(spline='POLY')` when a route must pass exactly through its control points. Scene-specific Blender features can use raw `bpy`. The marble, rigid-body, and walk examples show how to author mechanisms that need custom geometry, simulation settings, or planted steps.
+Search with [`studio_examples`](references/operations.md#studio_examples) and request scripts. Read scripts from at least three categories to find techniques for the new brief. Search by category if one dominates the results. Choose the camera move that reveals the action, the lighting that separates the subject, and materials that read at draft size. Match physical scale, ground contact, and framing to the shot. For data animation, map the source data to the scene’s elements and motion. Use the [scene kit reference](references/kit.md) for motion, materials, and camera controls.
 
 ## 3. Probe, iterate, draft
 
-1. Validate the brief with `studio_brief`. Use the CLI `check` when you want feedback on the script before Blender starts.
-2. `studio_probe(brief, script)`: runs the script, saves the scene, renders three timed stills. Poll `studio_status`; read `probe.checks.warnings` and `probe.estimate`. Open `probe.jpg` (and `references.jpg`) with `studio_view`. Fix composition, exposure and scale here; each probe is a new job and costs about a minute.
-3. Call `studio_draft(job_id=...)` once the probe shows the intended subject, framing and exposure. The draft renders every frame at preview size. If the estimate exceeds `budget_minutes.draft` (default 10), simplify, lower `samples.preview`, or raise the budget.
-4. A failed script returns its traceback in `error`; fix and start a new job. Never edit files inside a job.
+1. Queue [`studio_probe`](references/operations.md#studio_probe) and poll [`studio_status`](references/operations.md#studio_status). Open the probe board and any reference board with [`studio_view`](references/operations.md#studio_view).
+2. Fix framing, exposure, or script errors in a new job. Use the probe's cost estimate to choose whether to simplify the scene, change samples, or adjust the draft budget.
+3. When the probe fits the brief, start [`studio_draft`](references/operations.md#studio_draft) from the probe ID. Wait for a ready preview.
 
 ## 4. Review honestly
 
-Open `timeline.jpg` and `angles.jpg` with `studio_view`. Open `references.jpg` for visual inputs and `seam.jpg` for loops. Play `reel.mp4` or the loop's `two-cycles.mp4`. Record what you observed on each board and in the clip:
-
-- Does each element of the prompt appear, recognisably? Does each subject reference read as itself, each style reference as the look?
-- Framing at the target aspect; nothing important clipped; horizon and verticals intended.
-- Exposure: no crushed blacks or blown whites unless intended; `qc.warnings` is empty or explained.
-- Physical plausibility: contact with the ground, no interpenetration, believable scale.
-- Motion: readable speed, eases where moves start and stop, no pops; loops do not jump.
-- Variety: this does not look like the nearest example or your last scene.
-
-A QC pass, a hash or a path is not a review. If you cannot see images or play video, ask the user to review and do not finalize. With Jev tools available, chain judgments per board (element visibility, defects, reference match) and treat answers between 0.3 and 0.7 as needing your own look.
+Open the [applicable review boards](references/operations.md#stages-and-evidence) and play the preview or two-cycle clip. Record concrete observations about the requested elements, likeness and style, framing, exposure, contact and scale, timing, loop seam, and similarity to the nearest example or previous scene. Review against the prompt as well as the automated QC warnings. If you lack access to the images or video, ask the user to review before promoting. Use calibrated visual judgments when available and inspect ambiguous answers yourself.
 
 ## 5. Revise
 
-State the defect and the fix, then make a new job with `brief.parent` set to the old job and the edited script. Keep the old job. `studio_compare` stacks matching boards (same orientation, duration, fps, loop): old on top.
+Name the defect and the intended fix. Render the edited script under a new job with the previous ID in the brief's `parent` field. Keep both jobs. Use [`studio_compare`](references/operations.md#studio_compare) when their formats match.
 
 ## 6. Promote and deliver
 
-When the user wants the master, call `studio_finalize` with the exact `preview.review_hashes` and notes describing what you saw on each board. It refuses with a time estimate if the master would exceed its budget (default 10 minutes): pass `budget_minutes`, fewer `samples`, or `quality: "fast"` (which lowers samples to fit). Poll `master.state`, confirm `master.qc.passed` and an empty or explained `warnings`, open the master boards, and deliver `reel.mp4`, the `.blend`, `scene.py`, `cover.png` and `CREDITS.txt`. Nothing is posted anywhere.
+When the user wants the master and you have reviewed the current draft, send the exact current hashes and the visual notes to [`studio_finalize`](references/operations.md#studio_finalize). Use its estimate if you need to adjust samples, quality, or budget. Wait for a ready master, inspect the output and QC warnings, and deliver the [master artifacts](references/operations.md#stages-and-evidence) with the editable Blender project, script, and credits.

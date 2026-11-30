@@ -2,7 +2,7 @@
 
 ## Decision
 
-Use one local stdio MCP server for tool discovery and invocation. The MCP client starts the executable as a child process; stdout carries only protocol messages and logs go to stderr.[1] Use one portable Agent Skill with `name`, `description`, and relative references; connect the MCP server separately from installing the skill.[2] Keep the CLI usable without MCP or any agent SDK.
+Use one local stdio MCP server for discovery and tool calls. Follow the [host install guides](marketplace.md) for setup steps. The MCP client starts the executable as a child process; stdout carries only protocol messages and logs go to stderr.[1] Use one portable Agent Skill with `name`, `description`, and relative references; connect the MCP server separately from installing the skill.[2] Keep the CLI usable without MCP or any agent SDK.
 
 ## Host requirements
 
@@ -14,7 +14,7 @@ Use one local stdio MCP server for tool discovery and invocation. The MCP client
 | Claude Code | `claude mcp add --transport stdio --scope local NAME -- COMMAND ARGS…`. Add and launch from the same workspace directory. User scope shares one job root across workspaces; project `.mcp.json` can require approval.[6] | When using `--env`, put `NAME` **before** `--env KEY=VALUE`, then the `--` separator. `Connected` checks the handshake; `studio_doctor` checks Blender and FFmpeg on the host's actual PATH. |
 | Cursor | `.cursor/mcp.json` or `~/.cursor/mcp.json`, with a stdio `command` and `args` under `mcpServers`.[7] | The server may need to be enabled in the workspace; CLI discovery is separate from desktop and cloud sessions. |
 
-Absolute executable and job paths avoid assumptions about the working directory or shell startup. `--output-root` fixes the job boundary at server startup, and render tools never accept shell fragments or tool-supplied paths. Long renders run in local workers; the initial call returns a job ID, so the host does not have to keep one request open for the duration of a Blender render. Review boards are standard MCP image content with a path fallback.
+Absolute executable and job paths avoid assumptions about the working directory or shell startup. `--output-root` fixes the job boundary at server startup, and render tools never accept shell fragments or tool-supplied paths. Long renders run in local workers; the initial call returns a job ID, so the host does not have to keep one request open for the duration of a Blender render. Use [the image tool](../skills/3d-agent-studio/references/operations.md#studio_view) for review boards and local paths.
 
 ## Skill discovery (separate from MCP)
 
