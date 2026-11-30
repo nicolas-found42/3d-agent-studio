@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#161918">
+    <title>3D Agent Studio</title>
+    <link rel="icon" type="image/png" href="./favicon.png">
+    <link rel="stylesheet" href="./studio.css">
+    <script type="module" src="./studio.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to workspace</a>
+    <header class="studio-bar">
+      <a class="studio-brand" href="#workbench" aria-label="3D Agent Studio workbench" data-view="workbench">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="brand-name">3D Agent <strong>Studio</strong></span>
+      </a>
+      <nav class="studio-nav" aria-label="Studio">
+        <button type="button" data-view="workbench" aria-current="page">Workbench</button>
+        <button type="button" data-view="library">Scene library</button>
+        <button type="button" data-view="diagnostics">Diagnostics</button>
+      </nav>
+      <div class="studio-utility">
+        <a class="guide-link" href="https://nicolas-found42.github.io/3d-agent-studio/" target="_blank" rel="noopener" aria-label="Studio guide">Guide <span aria-hidden="true">↗</span></a>
+        <div class="studio-status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="service-status" class="service-status" role="status">Connecting…</span>
+        </div>
+      </div>
+    </header>
+
+    <main id="main" tabindex="-1">
+      <section id="workbench" aria-label="Workbench">
+        <div id="workspace" class="workspace">
+          <aside id="project-rail" class="project-rail" aria-labelledby="projects-title">
+            <header class="rail-header">
+              <h2 id="projects-title">Projects</h2>
+              <button id="projects-toggle" class="button button-quiet" type="button" aria-label="Projects" aria-expanded="false" aria-controls="project-browser">Projects <span id="project-count" class="rail-count" aria-hidden="true"></span></button>
+            </header>
+            <div class="rail-actions">
+              <button id="new-project" class="button button-primary" type="button">
+                <span class="button-symbol" aria-hidden="true">+</span> New project
+              </button>
+            </div>
+            <div id="project-browser">
+              <div class="project-tools">
+                <button id="open-project" class="button button-quiet" type="button">Open job…</button>
+                <button class="button button-quiet icon-button" data-action="refresh-projects" type="button" aria-label="Refresh projects" title="Refresh projects">↻</button>
+              </div>
+              <button class="button button-quiet project-compare" data-action="compare-all" type="button">All comparisons</button>
+              <button id="retained-drafts" class="button button-quiet" data-action="retained-drafts" type="button" hidden>Drafts in this tab</button>
+              <div id="project-list" class="project-list" aria-busy="true">
+                <p class="empty-copy">Loading projects…</p>
+              </div>
+            </div>
+          </aside>
+
+          <section id="stage" class="stage" aria-labelledby="viewer-title">
+            <header class="stage-header">
+              <div class="stage-heading">
+                <p id="viewer-kicker" class="eyebrow">Workbench</p>
+                <h1 id="viewer-title" tabindex="-1">Scene viewer</h1>
+                <p id="project-meta" class="project-meta" hidden></p>
+              </div>
+              <div class="stage-tools">
+                <div id="viewer-actions" class="stage-actions"></div>
+                <a class="button button-quiet inspector-jump" href="#inspector">Inspector <span aria-hidden="true">↓</span></a>
+              </div>
+            </header>
+            <div id="stage-dock" class="stage-dock" hidden>
+              <div id="stage-switcher"></div>
+              <div id="stage-status" role="status" aria-atomic="true" class="stage-status"></div>
+            </div>
+            <div class="viewport-wrap" aria-label="Scene playback">
+              <div class="viewer">
+                <div id="viewer-media" class="viewer-media">
+                  <div class="viewer-empty"><p>Loading the scene viewer…</p></div>
+                </div>
+              </div>
+              <div id="viewer-controls" class="viewer-controls"></div>
+            </div>
+            <section class="filmstrip-section" aria-labelledby="filmstrip-title">
+              <header class="filmstrip-header">
+                <h2 id="filmstrip-title">Related scenes</h2>
+                <span id="filmstrip-meta" class="filmstrip-meta"></span>
+              </header>
+              <div id="filmstrip" class="filmstrip"></div>
+            </section>
+          </section>
+
+          <aside id="inspector" class="inspector" aria-labelledby="inspector-title" tabindex="-1">
+            <header class="inspector-header">
+              <h2 id="inspector-title">Inspector</h2>
+            </header>
+            <div id="inspector-content" class="inspector-content"></div>
+          </aside>
+        </div>
+      </section>
+
+      <section id="library" class="page-panel" aria-labelledby="library-title" hidden>
+        <header class="page-header">
+          <h1 id="library-title" tabindex="-1">Scene library</h1>
+          <p>Browse playable scenes and open their editable Python source.</p>
+        </header>
+        <div id="library-content"></div>
+      </section>
+
+      <section id="diagnostics" class="page-panel" aria-labelledby="diagnostics-title" hidden>
+        <header class="page-header">
+          <h1 id="diagnostics-title" tabindex="-1">Diagnostics</h1>
+          <p>Inspect your render environment and project activity.</p>
+        </header>
+        <div id="diagnostics-content"></div>
+      </section>
+    </main>
+
+    <div id="notification" class="notification" role="status" aria-atomic="true"></div>
+    <dialog id="modal" class="modal" aria-labelledby="modal-title">
+      <header class="modal-header">
+        <h2 id="modal-title"></h2>
+        <form method="dialog">
+          <button type="submit" class="button button-quiet icon-button" aria-label="Close dialog" data-close-dialog>×</button>
+        </form>
+      </header>
+      <div id="modal-content" class="modal-content"></div>
+    </dialog>
+    <noscript>Enable JavaScript to open the Studio workspace.</noscript>
+  </body>
+</html>

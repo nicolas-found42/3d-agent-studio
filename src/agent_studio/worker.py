@@ -14,6 +14,7 @@ import time
 
 from . import pipeline as p
 from . import observability as obs
+from . import scene_sandbox
 from .formats import stage_size
 
 BG = '0x141920'
@@ -34,15 +35,17 @@ def remaining_budget():
     return remaining
 
 
-def run(argv, *, tool, capture=False, timeout=120):
-    print('RUN', list(map(str, argv)), flush=True)
+def run(argv, *, tool, capture=False, timeout=120, env=None):
+    print('RUN', tool if env is not None else list(map(str, argv)), flush=True)
     remaining = remaining_budget()
     started = time.monotonic()
     limit = min(timeout, remaining)
     obs.mark('dependency_started', tool=tool, timeout_seconds=round(limit, 3))
     try:
         r = subprocess.run(list(map(str, argv)), stdin=subprocess.DEVNULL, check=False,
-                           capture_output=capture, text=capture, timeout=limit, env=p.render_env())
+                           capture_output=capture, text=capture, timeout=limit,
+                           cwd='/' if env is not None else None,
+                           env=env if env is not None else p.render_env())
     except subprocess.TimeoutExpired as exc:
         obs.mark('dependency_finished', tool=tool,
                  outcome='stage_budget' if remaining <= timeout else 'timeout',
@@ -503,8 +506,11 @@ def work(job, kind):
             phase = 'blender'
             trace.record('gpu_acquired', wait_ms=round((started - waiting) * 1000),
                          budget_seconds=budget)
+            env = None
+            if manifest.get('scene_author') == 'codex':
+                cmd, env = scene_sandbox.wrap(cmd, job, stage, p.HERE, p.render_env())
             try:
-                run(cmd, tool='blender', timeout=budget)
+                run(cmd, tool='blender', timeout=budget, env=env)
             except StageBudgetExceeded:
                 raise
             except RuntimeError as exc:
@@ -513,6 +519,11 @@ def work(job, kind):
                     trace.record('scene_script_failed', traceback_available=True)
                     raise ValueError('Scene script failed:\n' + err.read_text()[-2500:]) from exc
                 raise
+            if env is not None and kind == 'probe':
+                scene = stage / '.runtime' / 'scene.blend'
+                if scene.is_symlink() or not scene.is_file():
+                    raise ValueError('Sandboxed Blender did not produce an editable scene')
+                scene.replace(job / 'scene.blend')
         phase = 'review_evidence'
         state('running', step='assembling review evidence', deadline_at=deadline_at)
         trace.record('assembling_evidence')

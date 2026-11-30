@@ -194,7 +194,7 @@ class Kit:
         self.width, self.height = ctx['size']
         self.aspect = self.width / self.height
         self.scene = bpy.context.scene
-        self.transparent_requested = None
+        self._transparent_requested = None
         self._mats = {}
         inputs = self.job / 'inputs'
         manifest = json.loads((inputs / 'manifest.json').read_text()) if (inputs / 'manifest.json').is_file() else []
@@ -1788,7 +1788,7 @@ class Kit:
         if bounces is not None:
             sc.cycles.max_bounces = bounces
         if transparent is not None:
-            self.transparent_requested = transparent
+            self._transparent_requested = transparent
             sc.render.film_transparent = transparent
         if film_filter is not None:
             sc.cycles.filter_width = film_filter

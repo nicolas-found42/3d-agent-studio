@@ -308,8 +308,7 @@ class Jobs(Cli):
     def test_kit_reference_is_current(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
         import kit_reference
-        self.assertEqual(kit_reference.OUT.read_text(), kit_reference.render(),
-                         'Run: uv run --locked python tools/kit_reference.py')
+        kit_reference.check()
 
     def test_examples_index_is_searchable(self):
         found = pipeline.examples('', limit=12)
@@ -406,11 +405,11 @@ assert cut.data.splines[0].type == 'POLY'
 kit.key(cut.data, 'bevel_factor_end', [(1, 0), (21, 1)])
 assert cut.data.name in scene_stats(kit.scene)['animated']
 assert kit.glow().inputs['Type'].default_value == 'Fog Glow'
-assert kit.transparent_requested is None
+assert kit._transparent_requested is None
 kit.render(transparent=True)
-assert kit.transparent_requested is True
+assert kit._transparent_requested is True
 kit.render(transparent=False)
-assert kit.transparent_requested is False
+assert kit._transparent_requested is False
 
 for extent in (((-1, -30, -1), (3, 5, 14)), ((-10000, -10000, 0), (10000, 10000, 2))):
     lo, hi = map(Vector, extent)

@@ -33,8 +33,12 @@ def job_info(job):
     return json.loads((job / 'job.json').read_text())
 
 
-def gpu(scene):
-    """Use the Metal (or other) GPU when Cycles can see one; otherwise CPU."""
+def gpu(scene, *, isolated=False):
+    """Select a Cycles device with the generated-scene sandbox constraints."""
+    if isolated and sys.platform == 'darwin':
+        # Metal stalls under the generated-scene network policy.
+        scene.cycles.device = 'CPU'
+        return 'CPU'
     try:
         prefs = bpy.context.preferences.addons['cycles'].preferences
         for kind in ('METAL', 'OPTIX', 'CUDA', 'HIP', 'ONEAPI'):
@@ -313,6 +317,7 @@ def probe(job):
     info = job_info(job)
     brief = info['brief']
     stage = job / 'probe'
+    isolated = info.get('scene_author') == 'codex'
     scene = bpy.context.scene
     clean_factory_scene()
     defaults(scene, brief)
@@ -322,8 +327,8 @@ def probe(job):
     started = time.perf_counter()
     try:
         run_script(kit, job)
-        if brief.get('transparent') or 'size' in brief or kit.transparent_requested is not None:
-            configure(scene, brief, 'master', scene.cycles.samples, transparent_requested=kit.transparent_requested)
+        if brief.get('transparent') or 'size' in brief or kit._transparent_requested is not None:
+            configure(scene, brief, 'master', scene.cycles.samples, transparent_requested=kit._transparent_requested)
     except Exception:
         (stage / 'script-error.txt').write_text(traceback.format_exc(), encoding='utf-8')
         raise
@@ -338,11 +343,13 @@ def probe(job):
         if font.filepath and font.filepath != '<builtin>':
             font.pack()
     scene.frame_set(1)
-    out = job / 'scene.blend'
+    if isolated and sys.platform == 'darwin':
+        scene.render.engine = 'CYCLES'
+    out = (stage / '.runtime' if isolated else job) / 'scene.blend'
     bpy.ops.wm.save_as_mainfile(filepath=str(out), compress=True)
     log('saved', out)
     configure(scene, brief, 'probe', 16)
-    device = gpu(scene)
+    device = gpu(scene, isolated=isolated)
     stills = stage / 'stills'
     stills.mkdir()
     # Warm-up: the first render on a GPU compiles kernels; keep that out of the timing fit.
@@ -565,7 +572,7 @@ def render(job, stage_name, samples):
     stage = job / stage_name
     scene = bpy.context.scene
     configure(scene, brief, stage_name, samples)
-    device = gpu(scene)
+    device = gpu(scene, isolated=info.get('scene_author') == 'codex')
     n = brief['fps'] * brief['seconds']
     scene.frame_start, scene.frame_end = 1, n + (1 if brief['loop'] else 0)
     scene.render.filepath = str(stage / 'frames' / 'frame-####')

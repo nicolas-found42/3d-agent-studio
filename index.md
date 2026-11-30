@@ -18,9 +18,11 @@ Write a Python scene or have your agent turn your prompt and references into one
 
 <div class="studio-actions" markdown="1">
 
-[Render a scene](docs/quickstart.md){ .studio-button .studio-button--primary }
+[Terminal quick start](docs/quickstart.md){ .studio-button .studio-button--primary }
 
-[Connect an agent](docs/marketplace.md){ .studio-button .studio-button--quiet }
+[Open Workbench](docs/workbench.md){ .studio-button .studio-button--quiet }
+
+[Connect an agent](docs/verification/agent-install.md){ .studio-button .studio-button--quiet }
 
 </div>
 
@@ -90,7 +92,7 @@ A CSV becomes a physical chart with a moving scan line.
 
 ## From draft to delivery
 
-[Render workflow →](docs/workflow.md)
+[Learn how Studio works →](docs/learn.md)
 
 </div>
 
@@ -100,7 +102,7 @@ A CSV becomes a physical chart with a moving scan line.
 
 ### Probe
 
-Check framing and estimated render time from three stills.
+[Check the first stills and render estimate.](docs/learn.md#render-stages)
 
 </div>
 
@@ -108,7 +110,7 @@ Check framing and estimated render time from three stills.
 
 ### Draft
 
-Watch the clip and inspect the timeline, angles, references, and loop seam when present.
+[Play the preview and inspect the boards.](docs/learn.md#review-and-revisions)
 
 </div>
 
@@ -116,7 +118,7 @@ Watch the clip and inspect the timeline, angles, references, and loop seam when 
 
 ### Master
 
-Approve the draft evidence to render the full-resolution MP4 and keep the editable Blender project.
+[Approve the draft to render the delivery files.](docs/workflow.md#approve-a-master)
 
 </div>
 

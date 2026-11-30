@@ -8,7 +8,7 @@ Complete the [shared release prerequisites](../marketplace.md#install-a-release)
 hermes plugins install nicolas-found42/3d-agent-studio
 ```
 
-Approve the dependency and enable prompts after reviewing the package. Noninteractive installers that already have consent can pass `--yes-deps --enable`. Start a fresh session and call `studio_doctor`. In Hermes v0.23.3, `hermes mcp test` checks manual registrations. For the plugin, use the [tool verification](../verification/agent-install.md) instead.
+Approve the dependency and enable prompts after reviewing the package. Noninteractive installers that already have consent can pass `--yes-deps --enable`. Start a fresh session and call [`studio_doctor`](../../skills/3d-agent-studio/references/operations.md#studio_doctor). In Hermes v0.23.3, `hermes mcp test` checks manual registrations. For the plugin, use the [tool verification](../verification/agent-install.md) instead.
 
 ## Use a local checkout
 

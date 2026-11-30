@@ -11,9 +11,15 @@ site_dir = "build/docs-site"
 
 nav = [
     {"Overview" = "index.md"},
-    {"Get started" = [
-        {"First render" = "docs/quickstart.md"},
-        {"Render workflow" = "docs/workflow.md"},
+    {"Quick starts" = [
+        {"Terminal" = "docs/quickstart.md"},
+        {"Workbench" = "docs/workbench.md"},
+        {"Agent" = "docs/verification/agent-install.md"},
+    ]},
+    {"Learn" = "docs/learn.md"},
+    {"Guides" = [
+        {"Render and review an animation" = "docs/workflow.md"},
+        {"Investigate a past failure" = "docs/diagnostics.md"},
         {"Agent installs" = [
             {"Choose a host" = "docs/marketplace.md"},
             {"Claude Code" = "docs/install/claude-code.md"},
@@ -23,7 +29,6 @@ nav = [
             {"Cursor" = "docs/install/cursor.md"},
             {"OpenCode" = "docs/install/opencode.md"},
             {"Connect an editable checkout" = "docs/agents.md"},
-            {"Verify an agent install" = "docs/verification/agent-install.md"},
         ]},
     ]},
     {"Examples" = [
@@ -46,9 +51,10 @@ nav = [
         ]},
     ]},
     {"Reference" = [
+        {"Command line" = "docs/reference/cli.md"},
         {"Studio operations" = [
             {"Operations overview" = "skills/3d-agent-studio/references/operations.md"},
-            {"CLI and MCP tools" = "skills/3d-agent-studio/references/operations/commands.md"},
+            {"MCP tools" = "skills/3d-agent-studio/references/operations/commands.md"},
             {"Briefs and references" = "skills/3d-agent-studio/references/operations/inputs.md"},
             {"Asset sources" = "skills/3d-agent-studio/references/operations/assets.md"},
             {"Render stages and review evidence" = "skills/3d-agent-studio/references/operations/rendering.md"},
@@ -73,7 +79,6 @@ nav = [
     ]},
     {"Project" = [
         {"Render verification" = "docs/render-verification.md"},
-        {"Investigate a past failure" = "docs/diagnostics.md"},
         {"Render checks and fixtures" = "docs/verification/render-checks.md"},
         {"Acceptance render evidence" = "docs/verification/acceptance.md"},
         {"Migrate to v0.3.0" = "docs/v0.3.0.md"},

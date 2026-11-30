@@ -4,7 +4,7 @@ Choose your agent for its release and checkout instructions. Studio starts a loc
 
 ## Install a release
 
-Install `uv` (including `uvx`), Git, Blender, and FFmpeg with `ffprobe` and `libx264` on the render machine. Make sure the agent can find `uvx` on its own `PATH`. The [v0.3.0 plugin](https://github.com/nicolas-found42/3d-agent-studio/releases/tag/v0.3.0) installs the tagged Python package on first use. Its plugin ID is `3d-agent-studio` and its catalog is `found42-studio`.
+Install the [render prerequisites](reference/cli.md#runtime) and Git on the render machine. Make sure the agent can find `uvx` on its own `PATH`. The [v0.3.0 plugin](https://github.com/nicolas-found42/3d-agent-studio/releases/tag/v0.3.0) installs the tagged Python package on first use. Use an [editable checkout](agents.md) for Workbench and [`diagnostics`](reference/cli.md#diagnostics), which were added after that release. Its plugin ID is **3d-agent-studio** and its catalog is `found42-studio`.
 
 - <a id="claude-code"></a>[Claude Code](install/claude-code.md)
 - <a id="codex"></a>[Codex](install/codex.md)

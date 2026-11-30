@@ -61,7 +61,7 @@ FIELDS = {
 DEFAULTS = {k: v['default'] for k, v in FIELDS.items() if 'default' in v}
 JOB = re.compile('[a-f0-9]{32}')
 RUNTIME_OVERRIDES = {name: 'STUDIO_' + name.upper() for name in ('blender', 'ffmpeg', 'ffprobe')}
-CODE_FILES = ('pipeline.py', 'worker.py', 'runner.py', 'kit.py', 'formats.py', 'scriptcheck.py')
+CODE_FILES = ('pipeline.py', 'worker.py', 'runner.py', 'kit.py', 'formats.py', 'scriptcheck.py', 'scene_sandbox.py')
 
 
 def output_root(value):
@@ -359,7 +359,17 @@ def launch(job, kind, *, operation_id=None, **extra):
     return {'job_id': job.name, 'stage': kind, 'state': 'queued', 'directory': str(stage)}
 
 
-def create_job(root, raw, script):
+def author_scene(raw, generate):
+    """Validate a browser brief and the local runtime before starting automatic authoring."""
+    from . import scene_sandbox
+    brief = validate_brief(raw)
+    executables()
+    scene_sandbox.helper()
+    obs.mark('preparing', phase='author_scene')
+    return generate(brief)
+
+
+def create_job(root, raw, script, *, generated=False):
     from . import assets, ingest, scriptcheck
     obs.mark('validating', check='brief')
     brief = validate_brief(raw)
@@ -384,9 +394,12 @@ def create_job(root, raw, script):
         used = assets.attach(root, job, brief['assets'])
         phase = 'manifest_commit'
         (job / 'scene.py').write_text(script, encoding='utf-8')
-        write(job / 'job.json', {'format': 2, 'brief': brief, 'script_sha256': digest(job / 'scene.py'),
-                                 'references': [r['id'] for r in refs], 'assets': sorted(used),
-                                 'code': code_identity(), 'binaries': binaries, 'created_at': time.time()})
+        manifest = {'format': 2, 'brief': brief, 'script_sha256': digest(job / 'scene.py'),
+                    'references': [r['id'] for r in refs], 'assets': sorted(used),
+                    'code': code_identity(), 'binaries': binaries, 'created_at': time.time()}
+        if generated:
+            manifest['scene_author'] = 'codex'
+        write(job / 'job.json', manifest)
         obs.mark('job_committed', manifest_format=2, parent_job_id=brief['parent'])
     except BaseException as exc:
         shutil.rmtree(job, ignore_errors=True)
@@ -397,12 +410,12 @@ def create_job(root, raw, script):
 
 
 @obs.tracked('probe')
-def start_probe(root, raw, script):
-    return launch(create_job(root, raw, script), 'probe')
+def start_probe(root, raw, script, *, generated=False):
+    return launch(create_job(root, raw, script, generated=generated), 'probe')
 
 
 @obs.tracked('draft')
-def start_draft(root, raw=None, script=None, job_id=None):
+def start_draft(root, raw=None, script=None, job_id=None, *, generated=False):
     """Draft = probe (if not yet run) followed by the full preview sequence."""
     if job_id:
         if raw is not None or script is not None:
@@ -416,7 +429,7 @@ def start_draft(root, raw=None, script=None, job_id=None):
             raise ValueError('Draft already started for this job; use status, or create a new job') from exc
     if raw is None or script is None:
         raise ValueError('A new draft needs a brief and a scene script')
-    return launch(create_job(root, raw, script), 'probe', then='preview')
+    return launch(create_job(root, raw, script, generated=generated), 'probe', then='preview')
 
 
 def predict(estimate, pixels, samples, frames, *, loop=False, prores=False):
@@ -632,27 +645,36 @@ def example_index():
     return read(path) if path.is_file() else []
 
 
-def examples(query='', tags=None, limit=8, include_script=False):
-    """Rank examples by overlap with the query words and tags; never returns more than 12."""
+def ranked_examples(entries, query='', tags=None, *, matches_only=False):
     if not isinstance(query, str) or len(query) > 2000:
         raise ValueError('query must be text up to 2000 characters')
     tags = [t.lower() for t in (tags or [])]
-    if type(limit) is not int or not 1 <= limit <= 12:
-        raise ValueError('limit must be an integer from 1 to 12')
     words = set(re.findall(r'[a-z0-9]+', query.lower()))
     scored = []
-    for entry in example_index():
+    for entry in entries:
         hay = ' '.join([entry['slug'], entry['title'], entry['prompt'], entry['category'],
                         ' '.join(entry['tags'].values() if isinstance(entry['tags'], dict) else entry['tags'])]).lower()
         tokens = set(re.findall(r'[a-z0-9]+', hay))
         tag_values = {str(v).lower() for v in (entry['tags'].values() if isinstance(entry['tags'], dict) else entry['tags'])}
         if tags and not all(t in tag_values or t == entry['category'] for t in tags):
             continue
-        score = len(words & tokens) + (2 if entry['category'] in words else 0)
+        overlap = words & tokens
+        if matches_only and query.strip() and not overlap:
+            continue
+        score = len(overlap) + (2 if entry['category'] in words else 0)
         scored.append((score, entry['slug'], entry))
     scored.sort(key=lambda s: (-s[0], s[1]))
+    return [entry for _, _, entry in scored]
+
+
+def examples(query='', tags=None, limit=8, include_script=False):
+    """Rank examples by overlap with the query words and tags; never returns more than 12."""
+    if type(limit) is not int or not 1 <= limit <= 12:
+        raise ValueError('limit must be an integer from 1 to 12')
+    entries = example_index()
     out = []
-    for _, slug, entry in scored[:limit]:
+    for entry in ranked_examples(entries, query, tags)[:limit]:
+        slug = entry['slug']
         folder = EXAMPLES / slug
         item = {**entry, 'script_path': str(folder / 'scene.py'),
                 'poster': str(folder / 'poster.jpg') if (folder / 'poster.jpg').is_file() else None,
@@ -660,5 +682,5 @@ def examples(query='', tags=None, limit=8, include_script=False):
         if include_script:
             item['script'] = (folder / 'scene.py').read_text(encoding='utf-8')
         out.append(item)
-    categories = sorted({e['category'] for e in example_index()})
-    return {'results': out, 'categories': categories, 'total': len(example_index())}
+    categories = sorted({e['category'] for e in entries})
+    return {'results': out, 'categories': categories, 'total': len(entries)}

@@ -4,7 +4,7 @@ Render a red cube turning on a grey floor. You will write a short Blender scene,
 
 ## Check the renderer
 
-Install Python 3.11+, [uv](https://docs.astral.sh/uv/), [Blender](https://www.blender.org/download/) 5.2+, and [FFmpeg](https://ffmpeg.org/download.html) with `libx264` and `ffprobe`. Run these commands in a POSIX shell on your render machine. If you already have a checkout, start at `uv sync` from its root.
+Install the [render prerequisites](reference/cli.md#runtime). Run these commands in a POSIX shell on your render machine. If you already have a checkout, start at `uv sync` from its root.
 
 ```sh
 git clone https://github.com/nicolas-found42/3d-agent-studio.git
@@ -13,13 +13,13 @@ uv sync --locked
 uv run --locked 3d-agent-studio doctor
 ```
 
-Check that Doctor reports Blender, FFmpeg, FFprobe, and `libx264: true`. If an executable is missing, set `STUDIO_BLENDER`, `STUDIO_FFMPEG`, or `STUDIO_FFPROBE` to its absolute path and rerun Doctor.
+Check that [`doctor`](reference/cli.md#doctor) reports Blender, FFmpeg, FFprobe, and `libx264: true`. For an executable outside PATH, use the [runtime overrides](reference/cli.md#runtime).
 
-If you use pip, install `.` or `.[mcp]` in a virtual environment and run `3d-agent-studio` directly. The commands below use uv.
+If you use pip, install `.` or `.[mcp]` in a virtual environment and run [`3d-agent-studio`](reference/cli.md#3d-agent-studio) directly. The commands below use uv.
 
 ## Write and render the scene
 
-The scene script defines `build(kit)`. Studio calls it inside Blender. The kit creates the ground, turns the cube, and adds the light and camera. This example uses a temporary directory for the script and render outputs.
+Copy this example to write a [scene script](learn.md#scene-scripts-and-the-scene-kit) in a temporary directory and render it with [`draft`](reference/cli.md#draft).
 
 ```sh
 studio_demo=$(mktemp -d "${TMPDIR:-/tmp}/studio-quickstart.XXXXXX")
@@ -37,7 +37,7 @@ uv run --locked 3d-agent-studio --output-root "$studio_demo/jobs" draft \
   "$studio_demo/scene.py" --wait
 ```
 
-The draft runs a probe automatically before rendering the preview. The probe may take longer on the first Blender run as the GPU compiles its kernels.
+This runs the [probe and draft stages](learn.md#render-stages).
 
 ## Inspect the result
 
@@ -45,7 +45,7 @@ The command prints a JSON job record. Check that `preview.state` is `ready`. Use
 
 ![Timeline board with six frames of the red cube rotating on the grey floor](assets/first-render-timeline.jpg)
 
-Use the same job root to look up the result later. Replace `JOB_ID` with the `job_id` from the draft output.
+Use [`status`](reference/cli.md#status) with the same [job root](learn.md#jobs-and-job-roots) to look up the result later. Replace `JOB_ID` with the `job_id` from the draft output.
 
 ```sh
 uv run --locked 3d-agent-studio --output-root "$studio_demo/jobs" status JOB_ID

@@ -66,10 +66,17 @@ def main():
     q = sub.add_parser('examples', help='Search the example library')
     q.add_argument('query', nargs='?', default=''); q.add_argument('--tag', action='append', default=[])
     q.add_argument('--limit', type=int, default=8); q.add_argument('--script', action='store_true')
+    q = sub.add_parser('serve', help='Open the local browser workbench')
+    q.add_argument('--port', type=int, default=8765, help='Loopback port (0 selects a free port)')
+    q.add_argument('--no-browser', action='store_true', help='Print the URL without opening a browser')
     a = p.parse_args()
     root = pipeline.output_root(a.output_root)
     observability.ORIGIN.set('cli')
     try:
+        if a.mode == 'serve':
+            from . import web
+            web.serve(root, a.port, open_browser=not a.no_browser)
+            return 0
         if a.mode == 'doctor':
             out = pipeline.doctor(root)
         elif a.mode == 'brief':
